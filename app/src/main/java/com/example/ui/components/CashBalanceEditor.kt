@@ -241,15 +241,92 @@ fun CashBalanceEditor(
                     Text(text = state.error, fontSize = 12.5.sp, color = MaterialTheme.colorScheme.error)
                 }
 
-                // History Section Header
-                Text(
-                    text = if (isTamil) "சமீபத்திய 100 திருத்தங்கள்; முழு வரலாறும் பாதுகாக்கப்படுகிறது."
-                    else "Latest 100 adjustments; the complete history is retained.",
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color(0xFF111827),
-                    modifier = Modifier.padding(top = 4.dp)
-                )
+                // History Section Header + Export Full Audit PDF Button
+                var showAuditPdfDialog by remember { mutableStateOf(false) }
+                val localContext = androidx.compose.ui.platform.LocalContext.current
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = if (isTamil) "சமீபத்திய 100 திருத்தங்கள்; முழு வரலாறும் பாதுகாக்கப்படுகிறது."
+                        else "Latest 100 adjustments; the complete history is retained.",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF111827),
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    OutlinedButton(
+                        onClick = { showAuditPdfDialog = true },
+                        shape = RoundedCornerShape(8.dp),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                        modifier = Modifier.testTag("btn_export_cash_audit_pdf")
+                    ) {
+                        Text(
+                            text = if (isTamil) "PDF ஏற்றுமதி" else "Export PDF",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF072D18)
+                        )
+                    }
+                }
+
+                if (showAuditPdfDialog) {
+                    val auditSettings = remember(state.workspaceId, isTamil) {
+                        com.example.data.entity.AppSettingsEntity(
+                            workspaceId = state.workspaceId,
+                            language = if (isTamil) "ta" else "en"
+                        )
+                    }
+                    fun buildAuditPdf() = com.example.pdf.PdfGeneratorHelper.generateCashAdjustmentAuditPdf(
+                        context = localContext,
+                        settings = auditSettings,
+                        cashState = state,
+                        calculatedBaseCash = calculatedBalance
+                    )
+                    fun buildAuditExcel() = com.example.excel.ExcelGeneratorHelper.generateCashAdjustmentAuditExcel(
+                        context = localContext,
+                        settings = auditSettings,
+                        cashState = state,
+                        calculatedBaseCash = calculatedBalance
+                    )
+                    PdfOptionsDialog(
+                        title = if (isTamil) "பண இருப்புத் திருத்த வரலாறு (PDF / Excel)" else "Cash Adjustment Audit (PDF / Excel)",
+                        subtitle = if (isTamil) "அனைத்து பண இருப்புத் திருத்தங்களையும் PDF அல்லது Excel (.xlsx) ஆக ஏற்றுமதி செய்க" else "Export complete cash adjustment audit history as PDF or Excel (.xlsx)",
+                        isTamil = isTamil,
+                        onSharePdf = {
+                            buildAuditPdf()?.let {
+                                com.example.pdf.PdfGeneratorHelper.sharePdf(localContext, it, "Cash Adjustment Audit History")
+                            }
+                            showAuditPdfDialog = false
+                        },
+                        onDownloadPdf = {
+                            buildAuditPdf()?.let {
+                                val displayName = "Cash_Adjustment_Audit_${System.currentTimeMillis()}"
+                                com.example.pdf.PdfGeneratorHelper.downloadPdfToDownloads(localContext, it, displayName, isTamil)
+                            }
+                            showAuditPdfDialog = false
+                        },
+                        onShareExcel = {
+                            buildAuditExcel()?.let {
+                                com.example.excel.ExcelGeneratorHelper.shareExcel(localContext, it, "Cash Adjustment Audit History (.xlsx)")
+                            }
+                            showAuditPdfDialog = false
+                        },
+                        onDownloadExcel = {
+                            buildAuditExcel()?.let {
+                                val displayName = "Cash_Adjustment_Audit_${System.currentTimeMillis()}"
+                                com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(localContext, it, displayName, isTamil)
+                            }
+                            showAuditPdfDialog = false
+                        },
+                        onDismiss = { showAuditPdfDialog = false }
+                    )
+                }
 
                 // History Cards List
                 state.edits.sortedByDescending { it.revision }.take(100).forEach { edit ->

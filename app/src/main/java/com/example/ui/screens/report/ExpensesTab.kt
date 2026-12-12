@@ -457,7 +457,8 @@ fun ExpensesTab(
     onAddExpenseConfirmed: ((ExpenseEntity, () -> Unit, (String) -> Unit) -> Unit)? = null,
     onUpdateExpenseWithBase: ((ExpenseEntity, ExpenseEntity, () -> Unit, (String) -> Unit) -> Unit)? = null,
     externalLoans: List<com.example.data.entity.ExternalLoanEntity> = emptyList(),
-    onSubViewActiveChanged: (Boolean) -> Unit = {}
+    onSubViewActiveChanged: (Boolean) -> Unit = {},
+    pendingActions: List<com.example.data.entity.PendingOperationEntity> = emptyList()
 ) {
     var currentView by remember { mutableStateOf(ExpenseScreenView.REPORT_LIST) }
     var activeExpense by remember { mutableStateOf<ExpenseEntity?>(null) }
@@ -520,7 +521,8 @@ fun ExpensesTab(
                     },
                     isOwner = isOwner,
                     actorName = effectiveActorName,
-                    currentUid = effectiveUid
+                    currentUid = effectiveUid,
+                    pendingActions = pendingActions
                 )
             }
             ExpenseScreenView.ADD_EXPENSE -> {
@@ -656,7 +658,8 @@ fun ExpenseReportListScreen(
     actorName: String = "",
     workspaceMembers: List<com.example.data.firebase.WorkspaceMember> = emptyList(),
     currentUid: String = "",
-    customExpenseCategories: List<String> = emptyList()
+    customExpenseCategories: List<String> = emptyList(),
+    pendingActions: List<com.example.data.entity.PendingOperationEntity> = emptyList()
 ) {
     val context = LocalContext.current
     val isTamil = settings.language.equals("TA", ignoreCase = true)
@@ -664,13 +667,80 @@ fun ExpenseReportListScreen(
     val searchRequester = remember { BringIntoViewRequester() }
     var searchQuery by remember { mutableStateOf("") }
     var dateFilter by remember(settings.workspaceId) { mutableStateOf(ReportDateFilter()) }
-    val dateBounds = dateFilter.bounds(System.currentTimeMillis())
     var selectedOperatorFilter by remember { mutableStateOf("All") }
     var selectedTractorFilter by remember { mutableStateOf("All") }
     var selectedTypeFilter by remember { mutableStateOf("All") }
+    var selectedFundingFilter by remember(settings.workspaceId) { mutableStateOf("All") }
     var isOperatorMenuOpen by remember { mutableStateOf(false) }
     var isTractorMenuOpen by remember { mutableStateOf(false) }
     var isTypeMenuOpen by remember { mutableStateOf(false) }
+
+    val snapshotInput = remember(
+        settings,
+        jobs,
+        expenses,
+        partners,
+        workspaceMembers,
+        pendingActions,
+        isTamil
+    ) {
+        com.example.data.reporting.ReportingSnapshotInput(
+            workspaceId = settings.workspaceId,
+            businessName = settings.businessName,
+            currency = settings.currency,
+            isTamil = isTamil,
+            jobs = jobs,
+            expenses = expenses,
+            partners = partners,
+            workspaceMembers = workspaceMembers,
+            pendingOperations = pendingActions
+        )
+    }
+
+    val expensesSnapshot = remember(
+        snapshotInput,
+        dateFilter,
+        searchQuery,
+        selectedOperatorFilter,
+        selectedTractorFilter,
+        selectedTypeFilter,
+        selectedFundingFilter
+    ) {
+        com.example.data.reporting.ReportingProjectionEngine.projectExpensesReport(
+            input = snapshotInput,
+            dateFilter = dateFilter,
+            searchQuery = searchQuery,
+            operatorFilter = selectedOperatorFilter,
+            tractorFilter = selectedTractorFilter,
+            typeFilter = selectedTypeFilter,
+            fundingFilter = selectedFundingFilter
+        )
+    }
+
+    val allFundingSummary = remember(
+        snapshotInput,
+        dateFilter,
+        searchQuery,
+        selectedOperatorFilter,
+        selectedTractorFilter,
+        selectedTypeFilter,
+        selectedFundingFilter,
+        expensesSnapshot
+    ) {
+        if (selectedFundingFilter == "All") {
+            expensesSnapshot.expenseSummary
+        } else {
+            com.example.data.reporting.ReportingProjectionEngine.projectExpensesReport(
+                input = snapshotInput,
+                dateFilter = dateFilter,
+                searchQuery = searchQuery,
+                operatorFilter = selectedOperatorFilter,
+                tractorFilter = selectedTractorFilter,
+                typeFilter = selectedTypeFilter,
+                fundingFilter = null
+            ).expenseSummary
+        }
+    }
 
     // Distinct operator list for filtering: includes current user, owner, partners, and any historical operators
     val availableOperators = remember(partners, settings.activePartnerName, settings.ownerName, expenses) {
@@ -694,30 +764,12 @@ fun ExpenseReportListScreen(
         set.toList()
     }
 
-    // Filter Logic
-    val filteredExpenses = expenses.filter { exp ->
-        // Search
-        val matchesSearch = searchQuery.isBlank() ||
-                exp.description.contains(searchQuery, ignoreCase = true) ||
-                exp.expenseType.contains(searchQuery, ignoreCase = true) ||
-                exp.operatorName.contains(searchQuery, ignoreCase = true) ||
-                exp.tractorLabel.contains(searchQuery, ignoreCase = true)
-        // Dropdowns
-        val matchesOperator = selectedOperatorFilter == "All" ||
-                exp.operatorName.trim().equals(selectedOperatorFilter, ignoreCase = true)
-        val matchesTractor = selectedTractorFilter == "All" ||
-                exp.tractorLabel.contains(selectedTractorFilter, ignoreCase = true)
-        val matchesType = selectedTypeFilter == "All" ||
-                exp.expenseType.equals(selectedTypeFilter, ignoreCase = true)
-        // Date filter
-        val matchesDate = reportDateMatches(exp.dateTimestamp, dateBounds)
-        matchesSearch && matchesOperator && matchesTractor && matchesType && matchesDate
-    }
-    val totalAmount = filteredExpenses.sumOf { it.amount }
-    val totalCount = filteredExpenses.size
-    val avgAmount = if (totalCount > 0) totalAmount / totalCount else 0.0
-    val lowestAmount = filteredExpenses.minOfOrNull { it.amount } ?: 0.0
-    val highestAmount = filteredExpenses.maxOfOrNull { it.amount } ?: 0.0
+    val filteredExpenses = expensesSnapshot.confirmedFilteredExpenses
+    val totalAmount = expensesSnapshot.totalAmount
+    val totalCount = expensesSnapshot.totalCount
+    val avgAmount = expensesSnapshot.avgAmount
+    val lowestAmount = expensesSnapshot.lowestAmount
+    val highestAmount = expensesSnapshot.highestAmount
 
     val screenWidth = LocalConfiguration.current.screenWidthDp.dp
     val availableWidth = screenWidth - 32.dp
@@ -886,17 +938,13 @@ fun ExpenseReportListScreen(
                                         isDateMenuOpen = false
                                         when (period) {
                                             ReportPeriod.SPECIFIC_DATE -> {
-                                                val cal = Calendar.getInstance().apply {
-                                                    timeInMillis = if (dateFilter.from > 0) dateFilter.from else System.currentTimeMillis()
-                                                }
+                                                val cal = com.example.ui.util.reportCalendar(
+                                                    if (dateFilter.from > 0) dateFilter.from else System.currentTimeMillis()
+                                                )
                                                 android.app.DatePickerDialog(
                                                     context,
                                                     { _, y, m, d ->
-                                                        val chosen = Calendar.getInstance().apply {
-                                                            set(y, m, d, 0, 0, 0)
-                                                            set(Calendar.MILLISECOND, 0)
-                                                        }.timeInMillis
-                                                        dateFilter = ReportDateFilter(period, chosen)
+                                                        dateFilter = ReportDateFilter(period, com.example.ui.util.reportDay(y, m, d))
                                                     },
                                                     cal.get(Calendar.YEAR),
                                                     cal.get(Calendar.MONTH),
@@ -1044,6 +1092,64 @@ fun ExpenseReportListScreen(
                         .trackFocusedField(searchRequester, coroutineScope)
                         .testTag("expense_search_bar")
                 )
+            }
+
+            // 4.5 Funding Source Filter & Breakdown Chips
+            item {
+                val fundingChips = listOf(
+                    Triple("All", if (isTamil) "அனைத்தும்" else "All", allFundingSummary.combinedOperating.netAmount),
+                    Triple("BUSINESS", if (isTamil) "வணிகச் செலவு" else "Business Paid", allFundingSummary.businessPaid.netAmount),
+                    Triple("PERSONAL", if (isTamil) "நான் செலுத்தியது" else "I Paid", allFundingSummary.personallyFundedIPaid.netAmount),
+                    Triple("EXTERNAL_LOAN", if (isTamil) "கடன் வழி" else "Loan Funded", allFundingSummary.loanFunded.netAmount)
+                )
+                LazyRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    items(fundingChips, key = { it.first }) { (key, title, bucketAmount) ->
+                        val selected = selectedFundingFilter == key
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (selected) Color(0xFF072D18) else Color.White,
+                            border = BorderStroke(1.dp, if (selected) Color(0xFF072D18) else Color(0xFFE5E7EB)),
+                            modifier = Modifier
+                                .clickable { selectedFundingFilter = key }
+                                .testTag("expense_funding_chip_$key")
+                        ) {
+                            Text(
+                                text = "$title (${formatInr(bucketAmount, settings.currency)})",
+                                fontSize = 11.5.sp,
+                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                color = if (selected) Color.White else Color(0xFF334155),
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (expensesSnapshot.excludedPendingCount > 0) {
+                item {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFFFBEB),
+                        border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("expense_pending_disclosure")
+                    ) {
+                        Text(
+                            text = if (isTamil) {
+                                "${expensesSnapshot.excludedPendingCount} நிலுவை/நிராகரிக்கப்பட்ட செலவு(கள்) (${formatInr(expensesSnapshot.excludedPendingAmount, settings.currency)}) உறுதிப்படுத்தப்பட்ட கூட்டுத்தொகையில் சேர்க்கப்படவில்லை."
+                            } else {
+                                "${expensesSnapshot.excludedPendingCount} pending/rejected expense(s) (${formatInr(expensesSnapshot.excludedPendingAmount, settings.currency)}) excluded from confirmed totals."
+                            },
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF92400E),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
+                    }
+                }
             }
 
             // 5. Expense Breakdown — Compact 4-Tile Row with Dynamic Vertical Fill
@@ -1254,7 +1360,102 @@ fun ExpenseReportListScreen(
                 )
             }
         }
-        // Footer Summary: Lowest Expense & Highest Expense
+        // Footer Summary: Lowest Expense & Highest Expense + Export PDF
+        item {
+            var showExpensesPdfDialog by remember { mutableStateOf(false) }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End
+            ) {
+                OutlinedButton(
+                    onClick = { showExpensesPdfDialog = true },
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                    modifier = Modifier.testTag("btn_export_expenses_pdf")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ReceiptLong,
+                        contentDescription = "PDF",
+                        tint = Color(0xFFDC2626),
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = if (isTamil) "செலவு அறிக்கை PDF" else "Export Expenses PDF",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F172A)
+                    )
+                }
+            }
+
+            if (showExpensesPdfDialog) {
+                val filterDesc = remember(
+                    dateFilter,
+                    selectedOperatorFilter,
+                    selectedTractorFilter,
+                    selectedTypeFilter,
+                    selectedFundingFilter,
+                    isTamil
+                ) {
+                    listOf(
+                        dateFilter.selectionLabel(isTamil),
+                        "Operator: $selectedOperatorFilter",
+                        "Tractor: $selectedTractorFilter",
+                        "Type: $selectedTypeFilter",
+                        "Funding: $selectedFundingFilter"
+                    ).joinToString(" • ")
+                }
+                fun buildExpensesPdf() = PdfGeneratorHelper.generateExpensesReportPdf(
+                    context = context,
+                    settings = settings,
+                    expenses = filteredExpenses,
+                    filterDescription = filterDesc,
+                    expensesSnapshot = expensesSnapshot
+                )
+                fun buildExpensesExcel() = com.example.excel.ExcelGeneratorHelper.generateExpensesReportExcel(
+                    context = context,
+                    settings = settings,
+                    expenses = filteredExpenses,
+                    filterDescription = filterDesc,
+                    expensesSnapshot = expensesSnapshot
+                )
+                com.example.ui.components.PdfOptionsDialog(
+                    title = if (isTamil) "செலவு அறிக்கை (PDF / Excel)" else "Expenses Report (PDF / Excel)",
+                    subtitle = if (isTamil) "செலவு அறிக்கையை PDF அல்லது Excel (.xlsx) ஆக பகிரவும் / சேமிக்கவும்" else "Share or download expenses report as PDF or Excel (.xlsx)",
+                    isTamil = isTamil,
+                    onSharePdf = {
+                        buildExpensesPdf()?.let {
+                            PdfGeneratorHelper.sharePdf(context, it, "Expenses Report - ${settings.businessName}")
+                        }
+                        showExpensesPdfDialog = false
+                    },
+                    onDownloadPdf = {
+                        buildExpensesPdf()?.let {
+                            val displayName = "Expenses_Report_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                            PdfGeneratorHelper.downloadPdfToDownloads(context, it, displayName, isTamil)
+                        }
+                        showExpensesPdfDialog = false
+                    },
+                    onShareExcel = {
+                        buildExpensesExcel()?.let {
+                            com.example.excel.ExcelGeneratorHelper.shareExcel(context, it, "Expenses Report (.xlsx) - ${settings.businessName}")
+                        }
+                        showExpensesPdfDialog = false
+                    },
+                    onDownloadExcel = {
+                        buildExpensesExcel()?.let {
+                            val displayName = "Expenses_Report_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                            com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
+                        }
+                        showExpensesPdfDialog = false
+                    },
+                    onDismiss = { showExpensesPdfDialog = false }
+                )
+            }
+        }
         if (filteredExpenses.isNotEmpty()) {
             item {
                 Card(
@@ -1314,7 +1515,9 @@ fun ExpenseReportListScreen(
 
     dateDialogPeriod?.let { period ->
         val initial = remember(dateFilter, period) {
-            dateFilter.takeIf { it.period == period } ?: ReportDateFilter(period, System.currentTimeMillis())
+            val (istY, istM, istD) = com.example.data.reporting.ReportTimeZone.currentDate()
+            dateFilter.takeIf { it.period == period }
+                ?: ReportDateFilter(period, com.example.ui.util.reportDay(istY, istM - 1, istD))
         }
         com.example.ui.components.ReportPeriodDialog(
             initial = initial,

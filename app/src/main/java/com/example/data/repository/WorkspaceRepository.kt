@@ -451,7 +451,7 @@ class WorkspaceRepository(
     fun getActiveUid(): String? = getEffectiveActorUid()
 
     fun getEffectiveActorUid(): String? {
-        val uid = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        val uid = runCatching { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid }.getOrNull()
         if (uid.isNullOrBlank()) { activeUid = null; return null }
         activeUid = uid
         return uid

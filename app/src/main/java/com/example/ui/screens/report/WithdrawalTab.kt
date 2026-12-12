@@ -147,7 +147,13 @@ fun WithdrawalTab(
     onRejectBorrowing: ((Long, String, () -> Unit, (String) -> Unit) -> Unit)? = null,
     onExecuteBorrowing: ((Long, () -> Unit, (String) -> Unit) -> Unit)? = null,
     onCancelBorrowing: ((Long, String, () -> Unit, (String) -> Unit) -> Unit)? = null,
-    onOpenSettlements: (() -> Unit)? = null
+    onOpenSettlements: (() -> Unit)? = null,
+    payments: List<com.example.data.entity.PaymentEntity> = emptyList(),
+    pendingActions: List<com.example.data.entity.PendingOperationEntity> = emptyList(),
+    cashBalanceState: com.example.data.firebase.CashBalanceState = com.example.data.firebase.CashBalanceState(),
+    externalLoans: List<com.example.data.entity.ExternalLoanEntity> = emptyList(),
+    externalLoanRepayments: List<com.example.data.entity.ExternalLoanRepaymentEntity> = emptyList(),
+    settlementRepayments: List<com.example.data.entity.SettlementRepaymentEntity> = emptyList()
 ) {
     val context = LocalContext.current
     val isTamil = settings.language.equals("TA", ignoreCase = true)
@@ -161,7 +167,6 @@ fun WithdrawalTab(
     var draftPartnerFilter by remember(settings.workspaceId, currentUid) { mutableStateOf("All") }
     var dateFilter by remember(settings.workspaceId, currentUid) { mutableStateOf(ReportDateFilter()) }
     var draftDateFilter by remember(settings.workspaceId, currentUid) { mutableStateOf(ReportDateFilter()) }
-    val dateBounds = dateFilter.bounds(System.currentTimeMillis())
     var isFilterExpanded by remember { mutableStateOf(false) }
     var withdrawalToDelete by remember { mutableStateOf<WithdrawalEntity?>(null) }
     val effectiveUid = if (currentUid.isNotBlank()) currentUid else (try { com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid } catch (_: Exception) { null } ?: "")
@@ -171,13 +176,55 @@ fun WithdrawalTab(
         it.uid.isNotBlank() && it.workspaceId == settings.workspaceId && it.status.equals("active", true) &&
             com.example.data.auth.RoleUtils.normalizeRole(it.role) in setOf(com.example.data.auth.RoleUtils.ROLE_OWNER, com.example.data.auth.RoleUtils.ROLE_PARTNER)
     }.distinctBy { it.uid }
-    val filteredWithdrawals = withdrawals.filter { w ->
-        if (settings.workspaceId.isBlank() || w.workspaceId != settings.workspaceId) return@filter false
-        val matchesPartner = selectedPartnerFilter == "All" || w.targetPartnerUid == selectedPartnerFilter
-        val matchesDate = reportDateMatches(w.timestamp, dateBounds)
-        matchesPartner && matchesDate
+
+    val withdrawalSnapshotInput = remember(
+        settings,
+        jobs,
+        payments,
+        expenses,
+        withdrawals,
+        partners,
+        workspaceMembers,
+        profitShareAllocations,
+        profitShareAllocationDetails,
+        cashBalanceState,
+        pendingActions,
+        externalLoans,
+        externalLoanRepayments,
+        settlementRepayments,
+        borrowingOverview.reservedCash,
+        isTamil
+    ) {
+        com.example.data.reporting.ReportingSnapshotInput(
+            workspaceId = settings.workspaceId,
+            businessName = settings.businessName,
+            currency = settings.currency,
+            isTamil = isTamil,
+            jobs = jobs,
+            payments = payments,
+            expenses = expenses,
+            withdrawals = withdrawals,
+            partners = partners,
+            workspaceMembers = workspaceMembers,
+            profitShareAllocations = profitShareAllocations,
+            profitShareAllocationDetails = profitShareAllocationDetails,
+            cashBalanceState = cashBalanceState,
+            pendingOperations = pendingActions,
+            externalLoans = externalLoans,
+            externalLoanRepayments = externalLoanRepayments,
+            settlementRepayments = settlementRepayments,
+            reservedCash = borrowingOverview.reservedCash
+        )
     }
-    val currentFilteredTotal = filteredWithdrawals.sumOf { it.amount }
+    val withdrawalReport = remember(withdrawalSnapshotInput, dateFilter, selectedPartnerFilter) {
+        com.example.data.reporting.ReportingProjectionEngine.projectWithdrawalsReport(
+            input = withdrawalSnapshotInput,
+            dateFilter = dateFilter,
+            selectedPartnerUid = selectedPartnerFilter
+        )
+    }
+    val filteredWithdrawals = withdrawalReport.confirmedFilteredWithdrawals
+    val currentFilteredTotal = withdrawalReport.filteredTotal
 
     val hasPartnership = com.example.ui.util.rememberBusinessPartnership(settings.workspaceId, workspaceMembers)
     // Canonical participant list for withdrawals (strictly exclude business name)
@@ -230,19 +277,8 @@ fun WithdrawalTab(
         getEligibleProfitShareParticipants(workspaceMembers, partners, settings, isTamil, hasPartnership)
     }
 
-    // Calculate Partner Share & Investment Statuses
-    val partnerShareInvestmentStatuses = remember(jobs, expenses, withdrawals, partners, workspaceMembers, profitShareAllocations, profitShareAllocationDetails, settings.businessName) {
-        FinancialCalculationEngine.calculatePartnerShareAndInvestment(
-            jobs = jobs,
-            expenses = expenses,
-            withdrawals = withdrawals,
-            partners = partners,
-            workspaceMembers = workspaceMembers,
-            profitShareAllocations = profitShareAllocations,
-            profitShareAllocationDetails = profitShareAllocationDetails,
-            businessName = settings.businessName
-        )
-    }
+    // Cumulative All-Time Partner Share & Investment Statuses (strictly invariant to date filter)
+    val partnerShareInvestmentStatuses = withdrawalReport.partnerSummary.cumulativeWithdrawalStatuses
 
     // Dynamic items for Profit-Share Percentage Allocation meter and legend
     val displayedProfitShareItems = remember(eligibleProfitShareParticipants, profitShareAllocations, profitShareAllocationDetails, partnerShareInvestmentStatuses, settings.businessName) {
@@ -504,7 +540,7 @@ fun WithdrawalTab(
                                     color = Color(0xFF64748B),
                                     fontWeight = FontWeight.Medium
                                 )
-                                val displayDrawings = if (dateFilter.period != ReportPeriod.ALL_TIME || selectedPartnerFilter != "All") currentFilteredTotal else totalWithdrawn
+                                val displayDrawings = if (dateFilter.period != ReportPeriod.ALL_TIME || selectedPartnerFilter != "All" || withdrawalReport.excludedPendingCount > 0) currentFilteredTotal else totalWithdrawn
                                 Text(
                                     text = formatInr(displayDrawings),
                                     fontSize = 19.sp,
@@ -513,6 +549,30 @@ fun WithdrawalTab(
                                 )
                             }
                         }
+                    }
+                }
+            }
+
+            if (withdrawalReport.excludedPendingCount > 0) {
+                item(key = "withdrawal_pending_disclosure") {
+                    Surface(
+                        shape = RoundedCornerShape(10.dp),
+                        color = Color(0xFFFFFBEB),
+                        border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("withdrawal_pending_disclosure")
+                    ) {
+                        Text(
+                            text = if (isTamil) {
+                                "${withdrawalReport.excludedPendingCount} நிலுவை/நிராகரிக்கப்பட்ட எடுப்பு(கள்) (${formatInr(withdrawalReport.excludedPendingAmount, settings.currency)}) உறுதிப்படுத்தப்பட்ட மொத்தத்தில் சேர்க்கப்படவில்லை."
+                            } else {
+                                "${withdrawalReport.excludedPendingCount} pending/rejected withdrawal(s) (${formatInr(withdrawalReport.excludedPendingAmount, settings.currency)}) excluded from confirmed totals."
+                            },
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF92400E),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                        )
                     }
                 }
             }
@@ -769,38 +829,49 @@ fun WithdrawalTab(
                 }
             }
 
-            // 6. Partner Share & Investment Section (Horizontal Cards)
+            // 6. Partner Share & Investment Section (Horizontal Cards — Cumulative All-Time Entitlement)
             item(key = "section_partner_share_investment_header") {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    Text(
-                        text = if (isTamil) "பங்குதாரர் பங்கு & முதலீடு" else "Partner Share & Investment",
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0F172A)
-                    )
                     Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF0B532E)))
-                            Text(text = if (isTamil) "எடுக்கப்பட்டது" else "Taken", fontSize = 10.sp, color = Color(0xFF475569))
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF86EFAC)))
-                            Text(text = if (isTamil) "மீதம்" else "Remaining", fontSize = 10.sp, color = Color(0xFF475569))
-                        }
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF2563EB)))
-                            Text(text = if (isTamil) "முதலீடு" else "Investment", fontSize = 10.sp, color = Color(0xFF475569))
+                        Text(
+                            text = if (isTamil) "பங்குதாரர் பங்கு & முதலீடு" else "Partner Share & Investment",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F172A)
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF0B532E)))
+                                Text(text = if (isTamil) "எடுக்கப்பட்டது" else "Taken", fontSize = 10.sp, color = Color(0xFF475569))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF86EFAC)))
+                                Text(text = if (isTamil) "மீதம்" else "Remaining", fontSize = 10.sp, color = Color(0xFF475569))
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF2563EB)))
+                                Text(text = if (isTamil) "முதலீடு" else "Investment", fontSize = 10.sp, color = Color(0xFF475569))
+                            }
                         }
                     }
+                    Text(
+                        text = androidx.compose.ui.res.stringResource(com.example.R.string.report_cumulative_entitlement_note),
+                        fontSize = 11.sp,
+                        color = Color(0xFF475569),
+                        modifier = Modifier.testTag("withdrawal_cumulative_entitlement_note")
+                    )
                 }
             }
 
@@ -987,9 +1058,24 @@ fun WithdrawalTab(
 
     // PDF Options Dialog
     if (showPdfOptionsDialog) {
+        val partnerFilterLabel = if (selectedPartnerFilter == "All") {
+            if (isTamil) "அனைத்து பங்குதாரர்கள்" else "All Partners"
+        } else {
+            distributionMembers.firstOrNull { it.uid == selectedPartnerFilter }?.displayName?.ifBlank { null } ?: selectedPartnerFilter
+        }
+        val filterDesc = "${dateFilter.selectionLabel(isTamil)} • $partnerFilterLabel"
+        fun buildWithdrawalExcel() = com.example.excel.ExcelGeneratorHelper.generateWithdrawalReportExcel(
+            context = context,
+            settings = settings,
+            availableAmount = availableAmount,
+            totalWithdrawn = totalWithdrawn,
+            withdrawals = filteredWithdrawals,
+            withdrawalSnapshot = withdrawalReport,
+            filterDescription = filterDesc
+        )
         PdfOptionsDialog(
-            title = if (isTamil) "எடுப்பு அறிக்கை PDF" else "Withdrawal Report PDF",
-            subtitle = if (isTamil) "பங்குதாரர் எடுப்பு அறிக்கையை பகிரவும் அல்லது சேமிக்கவும்" else "Share or save partner withdrawal report",
+            title = if (isTamil) "எடுப்பு அறிக்கை (PDF / Excel)" else "Withdrawal Report (PDF / Excel)",
+            subtitle = if (isTamil) "பங்குதாரர் எடுப்பு அறிக்கையை PDF அல்லது Excel (.xlsx) ஆக பகிரவும் / சேமிக்கவும்" else "Share or save partner withdrawal report as PDF or Excel (.xlsx)",
             isTamil = isTamil,
             onSharePdf = {
                 val file = PdfGeneratorHelper.generateWithdrawalReportPdf(
@@ -997,7 +1083,9 @@ fun WithdrawalTab(
                     settings = settings,
                     availableAmount = availableAmount,
                     totalWithdrawn = totalWithdrawn,
-                    withdrawals = filteredWithdrawals
+                    withdrawals = filteredWithdrawals,
+                    withdrawalSnapshot = withdrawalReport,
+                    filterDescription = filterDesc
                 )
                 file?.let {
                     PdfGeneratorHelper.sharePdf(context, it, "Partner Withdrawal Report - ${settings.businessName}")
@@ -1009,11 +1097,24 @@ fun WithdrawalTab(
                     settings = settings,
                     availableAmount = availableAmount,
                     totalWithdrawn = totalWithdrawn,
-                    withdrawals = filteredWithdrawals
+                    withdrawals = filteredWithdrawals,
+                    withdrawalSnapshot = withdrawalReport,
+                    filterDescription = filterDesc
                 )
                 file?.let {
                     val displayName = "Withdrawal_Report_${settings.businessName.ifBlank { "Business" }}"
                     PdfGeneratorHelper.downloadPdfToDownloads(context, it, displayName, isTamil)
+                }
+            },
+            onShareExcel = {
+                buildWithdrawalExcel()?.let {
+                    com.example.excel.ExcelGeneratorHelper.shareExcel(context, it, "Partner Withdrawal Report (.xlsx) - ${settings.businessName}")
+                }
+            },
+            onDownloadExcel = {
+                buildWithdrawalExcel()?.let {
+                    val displayName = "Withdrawal_Report_${settings.businessName.ifBlank { "Business" }}"
+                    com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
                 }
             },
             onDismiss = { showPdfOptionsDialog = false }
@@ -1418,12 +1519,11 @@ fun TakeAmountDialog(
                                 color = Color(0xFFF8FAFC),
                                 border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
                                 modifier = Modifier.clickable {
-                                    val cal = Calendar.getInstance().apply { timeInMillis = selectedDateMillis }
+                                    val cal = com.example.data.reporting.ReportTimeZone.calendar(selectedDateMillis)
                                     DatePickerDialog(
                                         context,
                                         { _, y, m, d ->
-                                            val nc = Calendar.getInstance().apply { set(y, m, d) }
-                                            selectedDateMillis = nc.timeInMillis
+                                            selectedDateMillis = com.example.data.reporting.ReportTimeZone.istDayStart(y, m + 1, d)
                                             isDateCustom = true
                                         },
                                         cal.get(Calendar.YEAR),
@@ -1444,7 +1544,7 @@ fun TakeAmountDialog(
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Text(
-                                        text = if (isDateCustom) formatDate(selectedDateMillis) else (if (isTamil) "இன்று ▼" else "Today ▼"),
+                                        text = if (isDateCustom) com.example.data.reporting.ReportTimeZone.formatDate(selectedDateMillis, isTamil) else (if (isTamil) "இன்று ▼" else "Today ▼"),
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = Color(0xFF334155)

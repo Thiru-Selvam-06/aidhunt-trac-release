@@ -78,6 +78,7 @@ enum class ReportSubPage {
     WITHDRAWAL,
     CUSTOMER_CREDIT_DUE,
     COLLECTION_HISTORY,
+    MONTHLY_BUSINESS_STATEMENT,
     OLD_ENTRY,
     EXTERNAL_LOANS,
     SETTLEMENTS
@@ -948,6 +949,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             com.example.ui.util.FinancialCalculationEngine.cashAdjustmentDelta(correction.edits, sc)))
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), com.example.ui.util.FinancialSummary())
 
+    // Read-only reporting projection state (defaults to current IST calendar month)
+    private val _selectedReportingPeriod = MutableStateFlow(
+        com.example.data.reporting.ReportPeriodSpec.defaultCurrentIstMonth()
+    )
+    val selectedReportingPeriod: StateFlow<com.example.data.reporting.ReportPeriodSpec> = _selectedReportingPeriod.asStateFlow()
+
+    fun updateReportingPeriod(spec: com.example.data.reporting.ReportPeriodSpec) {
+        _selectedReportingPeriod.value = spec
+    }
+
     private var draftActorUid: String? = null
 
     init {
@@ -1637,6 +1648,110 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val allPayments: StateFlow<List<PaymentEntity>> = combine(cashPayments, customers, jobs) { rows, profiles, sources ->
         com.example.ui.util.CustomerIdentity.payments(rows, profiles, sources)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val reportingCoreLedgerFlow = combine(
+        activeWorkspaceId,
+        settings,
+        jobs,
+        allPayments,
+        customers
+    ) { wsId, st, jList, pList, cList ->
+        Triple(wsId.orEmpty(), st, Triple(jList, pList, cList))
+    }
+
+    private val reportingOutflowsAndMembersFlow = combine(
+        expenses,
+        withdrawals,
+        partners,
+        workspaceMembers,
+        pendingActions
+    ) { eList, wList, pList, mList, ops ->
+        Triple(eList to wList, pList to mList, ops)
+    }
+
+    private val reportingAllocationAndCashFlow = combine(
+        profitShareAllocations,
+        profitShareAllocationDetails,
+        cashBalanceAdjustments,
+        borrowingOverview
+    ) { allocs, details, cashState, borrow ->
+        Triple(allocs to details, cashState, borrow)
+    }
+
+    private val reportingStage3Flow = combine(
+        externalLoans,
+        externalLoanRepayments,
+        settlementRepayments,
+        borrowingRequests,
+        settlementObligations
+    ) { loans, loanReps, setReps, reqs, obs ->
+        Triple(loans to loanReps, setReps, reqs to obs)
+    }
+
+    val reportingSnapshotInput: StateFlow<com.example.data.reporting.ReportingSnapshotInput> = combine(
+        reportingCoreLedgerFlow,
+        reportingOutflowsAndMembersFlow,
+        reportingAllocationAndCashFlow,
+        reportingStage3Flow
+    ) { core, outflows, allocCash, stage3 ->
+        val (wsId, st, ledgerTriple) = core
+        val (jList, pList, cList) = ledgerTriple
+        val (expWd, partnerMember, ops) = outflows
+        val (eList, wList) = expWd
+        val (ptList, mList) = partnerMember
+        val (allocPair, cashState, borrow) = allocCash
+        val (allocs, details) = allocPair
+        val (loanPair, setReps, reqObPair) = stage3
+        val (loans, loanReps) = loanPair
+        val (reqs, obs) = reqObPair
+        val resolvedWsId = wsId.ifBlank { st.workspaceId }
+        val wsScopedCash = if (cashState.workspaceId == resolvedWsId) cashState else com.example.data.firebase.CashBalanceState()
+
+        com.example.data.reporting.ReportingSnapshotInput(
+            workspaceId = resolvedWsId,
+            businessName = st.businessName,
+            currency = st.currency,
+            isTamil = st.language.equals("TA", ignoreCase = true),
+            jobs = jList,
+            payments = pList,
+            customers = cList,
+            expenses = eList,
+            withdrawals = wList,
+            partners = ptList,
+            workspaceMembers = mList,
+            profitShareAllocations = allocs,
+            profitShareAllocationDetails = details,
+            cashBalanceState = wsScopedCash,
+            pendingOperations = ops,
+            externalLoans = loans,
+            externalLoanRepayments = loanReps,
+            settlementRepayments = setReps,
+            borrowingRequests = reqs,
+            settlementObligations = obs,
+            reservedCash = borrow.reservedCash
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        com.example.data.reporting.ReportingSnapshotInput(workspaceId = "")
+    )
+
+    val monthlyBusinessStatement: StateFlow<com.example.data.reporting.MonthlyBusinessStatementSnapshot> = combine(
+        reportingSnapshotInput,
+        selectedReportingPeriod
+    ) { input, period ->
+        com.example.data.reporting.ReportingProjectionEngine.projectMonthlyBusinessStatement(
+            input = input,
+            periodSpec = period
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        com.example.data.reporting.ReportingProjectionEngine.projectMonthlyBusinessStatement(
+            input = com.example.data.reporting.ReportingSnapshotInput(workspaceId = ""),
+            periodSpec = com.example.data.reporting.ReportPeriodSpec.defaultCurrentIstMonth()
+        )
+    )
 
     @OptIn(ExperimentalCoroutinesApi::class)
     val checklistItems: StateFlow<List<ChecklistItemEntity>> = authorizedWorkspaceId.flatMapLatest { wsId ->

@@ -98,17 +98,38 @@ fun BusinessOverviewScreen(
     displayedBalance: Double? = null,
     cashAdjustments: List<com.example.data.firebase.CashBalanceEdit> = emptyList(),
     cashBalanceVerifying: Boolean = false,
-    balanceDisplayControls: @Composable () -> Unit = {}
+    balanceDisplayControls: @Composable () -> Unit = {},
+    cashBalanceState: com.example.data.firebase.CashBalanceState? = null,
+    pendingActions: List<PendingOperationEntity> = emptyList(),
+    externalLoans: List<ExternalLoanEntity> = emptyList(),
+    externalLoanRepayments: List<ExternalLoanRepaymentEntity> = emptyList(),
+    settlementRepayments: List<SettlementRepaymentEntity> = emptyList(),
+    borrowingRequests: List<BorrowingRequestEntity> = emptyList(),
+    settlementObligations: List<SettlementObligationEntity> = emptyList(),
+    reservedCash: Double = 0.0
 ) {
     val isTamil = settings.language.equals("TA", ignoreCase = true)
     val hasPartnership = rememberBusinessPartnership(settings.workspaceId, workspaceMembers)
     val context = LocalContext.current
     val responsive = rememberResponsiveDimensions()
 
+    val istToday = remember { com.example.data.reporting.ReportTimeZone.currentDate() }
     var selectedMode by remember(initialScope) { mutableStateOf(initialScope.mode) }
-    var selectedDateMillis by remember(initialScope) { mutableStateOf(initialScope.dateMillis) }
-    var selectedYear by remember(initialScope) { mutableStateOf(initialScope.year) }
-    var selectedMonth by remember(initialScope) { mutableStateOf(initialScope.month) }
+    var selectedDateMillis by remember(initialScope) {
+        mutableStateOf(
+            if (initialScope.mode == FinancialScopeMode.OVERALL) {
+                reportDay(istToday.first, istToday.second - 1, istToday.third)
+            } else {
+                initialScope.dateMillis
+            }
+        )
+    }
+    var selectedYear by remember(initialScope) {
+        mutableStateOf(if (initialScope.mode == FinancialScopeMode.OVERALL) istToday.first else initialScope.year)
+    }
+    var selectedMonth by remember(initialScope) {
+        mutableStateOf(if (initialScope.mode == FinancialScopeMode.OVERALL) istToday.second else initialScope.month)
+    }
 
     // Chart metric
     var selectedChartMetric by remember { mutableStateOf(OverviewChartMetric.AMOUNT) }
@@ -139,38 +160,83 @@ fun BusinessOverviewScreen(
         s
     }
 
-    // ─── REAL DATA from FinancialCalculationEngine ───
-    val summary = remember(jobs, expenses, withdrawals, payments, scope, cashAdjustments) {
-        FinancialCalculationEngine.calculateSummary(jobs, expenses, withdrawals, scope, payments, cashAdjustments)
-    }
-
-    val partnerBreakdowns = remember(jobs, expenses, withdrawals, partners, workspaceMembers, scope, hasPartnership) {
-        FinancialCalculationEngine.calculatePartnerBreakdown(jobs, expenses, withdrawals, partners, workspaceMembers, scope,
-            preserveUnresolvedUids = true).map { it.copy(role = businessDisplayRole(it.role, hasPartnership)) }
-    }
-
-    val scopedJobs = remember(jobs, scope) {
-        jobs.filter { j ->
-            val ts = if (j.startTimeMillis > 0) j.startTimeMillis else j.createdAt
-            j.workspaceId == settings.workspaceId && FinancialCalculationEngine.isTimestampInScope(ts, scope)
+    val effectiveCashState = remember(cashBalanceState, cashAdjustments, settings.workspaceId) {
+        cashBalanceState ?: if (cashAdjustments.isEmpty()) {
+            com.example.data.firebase.CashBalanceState()
+        } else {
+            com.example.data.firebase.CashBalanceState(
+                workspaceId = settings.workspaceId,
+                enabled = true,
+                loaded = true,
+                confirmed = true,
+                edits = cashAdjustments
+            )
         }
     }
+
+    val overviewInput = remember(
+        settings, jobs, payments, customers, expenses, withdrawals,
+        partners, workspaceMembers, effectiveCashState, pendingActions,
+        externalLoans, externalLoanRepayments, settlementRepayments,
+        borrowingRequests, settlementObligations, reservedCash, isTamil
+    ) {
+        com.example.data.reporting.ReportingSnapshotInput(
+            workspaceId = settings.workspaceId,
+            businessName = settings.businessName,
+            currency = settings.currency,
+            isTamil = isTamil,
+            jobs = jobs,
+            payments = payments,
+            customers = customers,
+            expenses = expenses,
+            withdrawals = withdrawals,
+            partners = partners,
+            workspaceMembers = workspaceMembers,
+            cashBalanceState = effectiveCashState,
+            pendingOperations = pendingActions,
+            externalLoans = externalLoans,
+            externalLoanRepayments = externalLoanRepayments,
+            settlementRepayments = settlementRepayments,
+            borrowingRequests = borrowingRequests,
+            settlementObligations = settlementObligations,
+            reservedCash = reservedCash
+        )
+    }
+
+    val overviewSnapshot = remember(overviewInput, scope, selectedMemberFilter) {
+        com.example.data.reporting.ReportingProjectionEngine.projectBusinessOverview(
+            input = overviewInput,
+            scope = scope,
+            selectedMemberUid = selectedMemberFilter
+        )
+    }
+
+    val statement = overviewSnapshot.statement
+    val partnerBreakdowns = remember(overviewSnapshot, hasPartnership) {
+        overviewSnapshot.partnerBreakdowns.map { it.copy(role = businessDisplayRole(it.role, hasPartnership)) }
+    }
+
+    // For chart, keep all period-scoped confirmed jobs; for records list, use member-filtered confirmed jobs
+    val scopedJobs = remember(overviewInput, scope) {
+        if (selectedMemberFilter == "All") overviewSnapshot.scopedConfirmedJobs
+        else com.example.data.reporting.ReportingProjectionEngine.projectBusinessOverview(
+            input = overviewInput,
+            scope = scope,
+            selectedMemberUid = null
+        ).scopedConfirmedJobs
+    }
+    val displayedJobs = overviewSnapshot.scopedConfirmedJobs
 
     val selectedMemberLabel = if (selectedMemberFilter == "All") (if (isTamil) "அனைவரும்" else "All") else
         partnerBreakdowns.firstOrNull { it.partnerUid == selectedMemberFilter }?.partnerName
             ?: workspaceMembers.firstOrNull { it.uid == selectedMemberFilter && it.workspaceId == settings.workspaceId }?.displayName
             ?: if (isTamil) "அடையாளம் கிடைக்கவில்லை" else "Unattributed"
-    val displayedJobs = remember(scopedJobs, selectedMemberFilter) {
-        if (selectedMemberFilter == "All") scopedJobs else scopedJobs.filter {
-            it.financialAttributionUid.ifBlank { it.entryForUid } == selectedMemberFilter
-        }
-    }
 
-    // Date display text for top selector pill
+    // Date display text for top selector pill (IST formatted)
     val dateSelectorText = remember(selectedMode, selectedDateMillis, selectedYear, selectedMonth, isTamil) {
         when (selectedMode) {
             FinancialScopeMode.OVERALL -> if (isTamil) "அனைத்தும்" else "Overall"
-            FinancialScopeMode.DAILY -> formatDate(selectedDateMillis)
+            FinancialScopeMode.DAILY -> reportDate(selectedDateMillis, isTamil)
             FinancialScopeMode.MONTHLY -> {
                 val months = if (isTamil) listOf("ஜன", "பிப்", "மார்ச்", "ஏப்", "மே", "ஜூன்", "ஜூலை", "ஆக", "செப்", "அக்", "நவ", "டிச")
                 else listOf("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
@@ -193,16 +259,90 @@ fun BusinessOverviewScreen(
             contentPadding = PaddingValues(top = 10.dp, bottom = 100.dp)
         ) {
             // ─────────────────────────────────────────────────────────────
-            // 1. TOP BAR DATE FILTER — matches reference: single Overall pill, no duplicate header
+            // 1. TOP BAR DATE FILTER & PDF EXPORT
             // ─────────────────────────────────────────────────────────────
             item(key = "period_selector", contentType = "header") {
+                var showOverviewPdfDialog by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 2.dp, bottom = 2.dp),
-                    horizontalArrangement = Arrangement.End,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    OutlinedButton(
+                        onClick = { showOverviewPdfDialog = true },
+                        shape = RoundedCornerShape(20.dp),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        modifier = Modifier.testTag("btn_export_business_overview_pdf")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.PictureAsPdf,
+                            contentDescription = "PDF",
+                            tint = Color(0xFFDC2626),
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(modifier = Modifier.width(5.dp))
+                        Text(
+                            text = if (isTamil) "PDF அறிக்கை" else "Export PDF",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF0F172A)
+                        )
+                    }
+                    if (showOverviewPdfDialog) {
+                        val memberLabel = if (selectedMemberFilter == "All") {
+                            if (isTamil) "அனைத்தும்" else "All Members"
+                        } else {
+                            partnerBreakdowns.firstOrNull { it.partnerUid == selectedMemberFilter }?.partnerName ?: selectedMemberFilter
+                        }
+                        fun buildOverviewPdf() = com.example.pdf.PdfGeneratorHelper.generateBusinessOverviewPdf(
+                            context = context,
+                            settings = settings,
+                            overview = overviewSnapshot,
+                            selectedMemberLabel = memberLabel
+                        )
+                        fun buildOverviewExcel() = com.example.excel.ExcelGeneratorHelper.generateBusinessOverviewExcel(
+                            context = context,
+                            settings = settings,
+                            overview = overviewSnapshot,
+                            selectedMemberLabel = memberLabel
+                        )
+                        com.example.ui.components.PdfOptionsDialog(
+                            title = if (isTamil) "வணிகச் சுருக்கம் (PDF / Excel)" else "Business Overview (PDF / Excel)",
+                            subtitle = if (isTamil) "வணிகச் சுருக்க அறிக்கையை PDF அல்லது Excel (.xlsx) ஆக பகிரவும் / சேமிக்கவும்" else "Share or download business overview report as PDF or Excel (.xlsx)",
+                            isTamil = isTamil,
+                            onSharePdf = {
+                                buildOverviewPdf()?.let {
+                                    com.example.pdf.PdfGeneratorHelper.sharePdf(context, it, "Business Overview - ${settings.businessName}")
+                                }
+                                showOverviewPdfDialog = false
+                            },
+                            onDownloadPdf = {
+                                buildOverviewPdf()?.let {
+                                    val displayName = "Business_Overview_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                                    com.example.pdf.PdfGeneratorHelper.downloadPdfToDownloads(context, it, displayName, isTamil)
+                                }
+                                showOverviewPdfDialog = false
+                            },
+                            onShareExcel = {
+                                buildOverviewExcel()?.let {
+                                    com.example.excel.ExcelGeneratorHelper.shareExcel(context, it, "Business Overview (.xlsx) - ${settings.businessName}")
+                                }
+                                showOverviewPdfDialog = false
+                            },
+                            onDownloadExcel = {
+                                buildOverviewExcel()?.let {
+                                    val displayName = "Business_Overview_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                                    com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
+                                }
+                                showOverviewPdfDialog = false
+                            },
+                            onDismiss = { showOverviewPdfDialog = false }
+                        )
+                    }
                     // Date Selector Pill with anchored DropdownMenu
                     Box {
                         Surface(
@@ -359,17 +499,37 @@ fun BusinessOverviewScreen(
             // 2. SIX COMPACT SUMMARY CARDS (2 Columns x 3 Rows) — ALL REAL DATA
             // ─────────────────────────────────────────────────────────────
             item(key = "six_summary_cards", contentType = "summary_grid") {
+                val totalRecorded = statement.workSummary.totalWorkBilled
+                val totalJobsCount = statement.workSummary.jobCount
+                val totalCollected = if (selectedMode == FinancialScopeMode.OVERALL) {
+                    statement.collectionSummary.totalIncludingUndatedForOverall
+                } else {
+                    statement.collectionSummary.datedTotalCollected
+                }
+                val totalDue = if (selectedMode == FinancialScopeMode.OVERALL) {
+                    statement.receivablesSummary.liveTotalCustomerDues
+                } else {
+                    statement.workSummary.unpaidOnPeriodWorkAsOfPeriodEnd
+                }
+                val availableBusinessBal = if (selectedMode == FinancialScopeMode.OVERALL) {
+                    overviewSnapshot.availableBusinessCash
+                } else {
+                    statement.profitability.cashOnlyNet
+                }
+                val expensesTotal = statement.expenseSummary.combinedOperating.netAmount
+                val withdrawalsTotal = statement.withdrawalSummary.totalWithdrawals
+
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     // Row 1: Total Recorded & Total Collected
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Card 1: Total Recorded — from FinancialCalculationEngine.calculateSummary
+                        // Card 1: Total Recorded — work billed by actual work date
                         OverviewSummaryCard(
                             title = if (isTamil) "மொத்த பதிவு" else "Total Recorded",
-                            amount = formatInr(summary.totalRecorded, settings.currency),
-                            subtitle = "${summary.jobCount} ${if (isTamil) "பணிகள்" else "Jobs"}",
+                            amount = formatInr(totalRecorded, settings.currency),
+                            subtitle = "$totalJobsCount ${if (isTamil) "பணிகள்" else "Jobs"}",
                             icon = Icons.Default.ConfirmationNumber,
                             iconBgColor = Color(0xFF16A34A),
                             cardBgColor = Color(0xFFF0FDF4),
@@ -377,10 +537,10 @@ fun BusinessOverviewScreen(
                             modifier = Modifier.weight(1f)
                         )
 
-                        // Card 2: Total Collected — from FinancialCalculationEngine (totalReceived = sum of amountReceived)
+                        // Card 2: Total Collected — receipts by actual collection date
                         OverviewSummaryCard(
                             title = if (isTamil) "மொத்த வசூல்" else "Total Collected",
-                            amount = formatInr(summary.totalReceived, settings.currency),
+                            amount = formatInr(totalCollected, settings.currency),
                             subtitle = null,
                             icon = Icons.Default.Savings,
                             iconBgColor = Color(0xFF0284C7),
@@ -395,10 +555,10 @@ fun BusinessOverviewScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Card 3: Total Due — from FinancialCalculationEngine (sum of pending amounts)
+                        // Card 3: Total Due
                         OverviewSummaryCard(
                             title = if (isTamil) "மொத்த பாக்கி" else "Total Due",
-                            amount = formatInr(summary.totalDue, settings.currency),
+                            amount = formatInr(totalDue, settings.currency),
                             subtitle = null,
                             icon = Icons.Default.PriorityHigh,
                             iconBgColor = Color(0xFFD97706),
@@ -407,10 +567,15 @@ fun BusinessOverviewScreen(
                             modifier = Modifier.weight(1f)
                         )
 
-                        // Card 4: Available Business Balance — from FinancialCalculationEngine (received - expenses - withdrawals)
+                        // Card 4: Available Business Balance (Overall) or Period Cash Net (Scoped)
                         OverviewSummaryCard(
-                            title = if (isTamil) "கிடைக்கும் இருப்பு" else "Available Business\nBalance",
-                            amount = if (cashBalanceVerifying) (if (isTamil) "சரிபார்க்கிறது…" else "Verifying…") else formatInr(summary.availableBalance, settings.currency),
+                            title = if (selectedMode == FinancialScopeMode.OVERALL) {
+                                if (isTamil) "கிடைக்கும் இருப்பு" else "Available Business\nBalance"
+                            } else {
+                                if (isTamil) "கால ரொக்க நிகர" else "Period Cash Net"
+                            },
+                            amount = if (cashBalanceVerifying) (if (isTamil) "சரிபார்க்கிறது…" else "Verifying…")
+                            else formatInr(availableBusinessBal, settings.currency),
                             subtitle = null,
                             icon = Icons.Default.AccountBalanceWallet,
                             iconBgColor = Color(0xFF9333EA),
@@ -427,10 +592,10 @@ fun BusinessOverviewScreen(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        // Card 5: Expenses — REAL total from FinancialCalculationEngine
+                        // Card 5: Expenses
                         OverviewActionCard(
                             title = if (isTamil) "செலவுகள்" else "Expenses",
-                            amount = formatInr(summary.totalExpenses, settings.currency),
+                            amount = formatInr(expensesTotal, settings.currency),
                             subtitle = if (isTamil) "செலவுகளைப் பார்க்க தட்டவும்" else "Tap to view expenses",
                             icon = Icons.Default.ReceiptLong,
                             iconBgColor = Color(0xFFEF4444),
@@ -442,10 +607,10 @@ fun BusinessOverviewScreen(
                             modifier = Modifier.weight(1f)
                         )
 
-                        // Card 6: Partner Withdrawals — REAL total from FinancialCalculationEngine
+                        // Card 6: Partner Withdrawals
                         OverviewActionCard(
                             title = if (isTamil) "பங்குதாரர் எடுப்புகள்" else "Partner Withdrawals",
-                            amount = formatInr(summary.totalWithdrawals, settings.currency),
+                            amount = formatInr(withdrawalsTotal, settings.currency),
                             subtitle = if (isTamil) "எடுப்புகளைப் பார்க்க தட்டவும்" else "Tap to view withdrawals",
                             icon = Icons.Default.ArrowDownward,
                             iconBgColor = Color(0xFF7C3AED),
@@ -456,6 +621,106 @@ fun BusinessOverviewScreen(
                             onClick = { onNavigateToWithdrawals?.invoke() },
                             modifier = Modifier.weight(1f)
                         )
+                    }
+
+                    // Dual Profitability & Verification Strip
+                    val pendingInfo = statement.disclosure.pendingAndRejected
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = Color.White),
+                        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("overview_dual_profitability_card")
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = if (isTamil) "ரொக்கம் vs செயல்பாட்டு நிகர லாபம்" else "Cash-Only vs Total Operating Net",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0F5132)
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (statement.cashReconciliation.closingCashBalance.isVerified) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+                                ) {
+                                    Text(
+                                        text = if (statement.cashReconciliation.closingCashBalance.isVerified) {
+                                            if (isTamil) "ரொக்க இருப்பு: சரிபார்க்கப்பட்டது" else "Cash: Verified"
+                                        } else {
+                                            if (isTamil) "ரொக்க இருப்பு: சரிபார்க்கப்படவில்லை" else "Cash: Unverified"
+                                        },
+                                        fontSize = 10.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (statement.cashReconciliation.closingCashBalance.isVerified) Color(0xFF166534) else Color(0xFF92400E),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column {
+                                    Text(
+                                        text = if (isTamil) "ரொக்க நிகர லாபம்" else "Cash-Only Net",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF64748B)
+                                    )
+                                    Text(
+                                        text = formatInr(statement.profitability.cashOnlyNet, settings.currency),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (statement.profitability.cashOnlyNet >= 0) Color(0xFF0F9D58) else Color(0xFFDC2626)
+                                    )
+                                }
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = if (isTamil) "மொத்த செயல்பாட்டு லாபம்" else "Total Operating Net",
+                                        fontSize = 11.sp,
+                                        color = Color(0xFF64748B)
+                                    )
+                                    Text(
+                                        text = formatInr(statement.profitability.totalOperatingNet, settings.currency),
+                                        fontSize = 13.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (statement.profitability.totalOperatingNet >= 0) Color(0xFF0F172A) else Color(0xFFDC2626)
+                                    )
+                                }
+                            }
+
+                            Text(
+                                text = if (isTamil) {
+                                    "வணிகச் செலவு: ${formatInr(statement.expenseSummary.businessPaid.netAmount, settings.currency)} · நேரடி (I Paid): ${formatInr(statement.expenseSummary.personallyFundedIPaid.netAmount, settings.currency)}"
+                                } else {
+                                    "Business Paid: ${formatInr(statement.expenseSummary.businessPaid.netAmount, settings.currency)} · I Paid (Personal): ${formatInr(statement.expenseSummary.personallyFundedIPaid.netAmount, settings.currency)}"
+                                },
+                                fontSize = 11.sp,
+                                color = Color(0xFF475569)
+                            )
+
+                            if (pendingInfo.hasPending || pendingInfo.needsReview) {
+                                Text(
+                                    text = if (isTamil) {
+                                        "ஒத்திசைவு நிலுவை / நிராகரிக்கப்பட்ட பதிவுகள் உறுதிப்படுத்தப்பட்ட கணக்கில் சேர்க்கப்படவில்லை."
+                                    } else {
+                                        "Pending/rejected unsynced records are excluded from confirmed report totals."
+                                    },
+                                    fontSize = 11.sp,
+                                    color = Color(0xFF92400E),
+                                    modifier = Modifier.testTag("overview_pending_disclosure")
+                                )
+                            }
+                        }
                     }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
@@ -642,7 +907,7 @@ fun BusinessOverviewScreen(
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
                                     Text(
-                                        text = if (isTamil) "செலவுகள் (மொத்தம்)" else "Expenses (Overall)",
+                                        text = if (isTamil) "செலவுகள் ($dateSelectorText)" else "Expenses ($dateSelectorText)",
                                         fontSize = 10.5.sp,
                                         color = Color(0xFF475569)
                                     )
@@ -692,7 +957,7 @@ fun BusinessOverviewScreen(
                                 .map { it.copy(role = businessDisplayRole(it.role, hasPartnership)) },
                             workspaceMembers = workspaceMembers,
                             scopedJobs = scopedJobs,
-                            totalExpenses = summary.totalExpenses,
+                            totalExpenses = statement.expenseSummary.combinedOperating.netAmount,
                             showExpenses = isExpenseVisible,
                             currency = settings.currency,
                             selectedMember = selectedMemberFilter,
@@ -725,6 +990,7 @@ fun BusinessOverviewScreen(
             // Virtualized via LazyColumn items with stable keys for smooth 60fps scrolling
             // ─────────────────────────────────────────────────────────────
             item(key = "records_header", contentType = "records_header") {
+                var showEntryHistoryExportDialog by remember { mutableStateOf(false) }
                 Card(
                     shape = RoundedCornerShape(18.dp),
                     colors = CardDefaults.cardColors(containerColor = Color.White),
@@ -738,7 +1004,10 @@ fun BusinessOverviewScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.List,
                                 contentDescription = null,
@@ -761,40 +1030,118 @@ fun BusinessOverviewScreen(
                                         "Showing records for $selectedMemberLabel"
                                     },
                                     fontSize = 11.5.sp,
-                                    color = Color(0xFF64748B)
+                                    color = Color(0xFF64748B),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
                                 )
                             }
                         }
 
-                        // Person Dropdown Pill — matches reference
-                        Surface(
-                            shape = RoundedCornerShape(16.dp),
-                            color = Color(0xFFF0FDF4),
-                            border = BorderStroke(1.dp, Color(0xFF86EFAC).copy(alpha = 0.6f)),
-                            modifier = Modifier
-                                .clickable { showPersonSelectorDialog = true }
-                                .testTag("records_person_filter_pill")
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                            IconButton(
+                                onClick = { showEntryHistoryExportDialog = true },
+                                modifier = Modifier
+                                    .size(48.dp)
+                                    .testTag("btn_export_entry_history")
                             ) {
-                                Text(
-                                    text = selectedMemberLabel,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF15803D)
-                                )
-                                Spacer(modifier = Modifier.width(4.dp))
                                 Icon(
-                                    imageVector = Icons.Default.KeyboardArrowDown,
-                                    contentDescription = null,
-                                    tint = Color(0xFF15803D),
-                                    modifier = Modifier.size(16.dp)
+                                    imageVector = Icons.Default.PictureAsPdf,
+                                    contentDescription = if (isTamil) "புதிய & பழைய பதிவு வரலாறு ஏற்றுமதி" else "Export New & Old Entry History",
+                                    tint = Color(0xFFDC2626),
+                                    modifier = Modifier.size(20.dp)
                                 )
+                            }
+
+                            // Person Dropdown Pill — matches reference
+                            Surface(
+                                shape = RoundedCornerShape(16.dp),
+                                color = Color(0xFFF0FDF4),
+                                border = BorderStroke(1.dp, Color(0xFF86EFAC).copy(alpha = 0.6f)),
+                                modifier = Modifier
+                                    .clickable { showPersonSelectorDialog = true }
+                                    .testTag("records_person_filter_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = selectedMemberLabel,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF15803D)
+                                    )
+                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Icon(
+                                        imageVector = Icons.Default.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = Color(0xFF15803D),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
                             }
                         }
                     }
+                }
+                if (showEntryHistoryExportDialog) {
+                    val newCount = displayedJobs.count { !it.isHistorical }
+                    val oldCount = displayedJobs.count { it.isHistorical }
+                    val entryTypeLabel = if (isTamil) {
+                        "புதிய ($newCount) & பழைய ($oldCount) வேலைப் பதிவுகள்"
+                    } else {
+                        "New ($newCount) & Old ($oldCount) Work Entries"
+                    }
+                    fun buildEntryHistoryPdf() = com.example.pdf.PdfGeneratorHelper.generateEntryHistoryPdf(
+                        context = context,
+                        settings = settings,
+                        jobs = displayedJobs,
+                        entryTypeLabel = entryTypeLabel,
+                        periodLabel = dateSelectorText,
+                        filterLabel = selectedMemberLabel
+                    )
+                    fun buildEntryHistoryExcel() = com.example.excel.ExcelGeneratorHelper.generateEntryHistoryExcel(
+                        context = context,
+                        settings = settings,
+                        jobs = displayedJobs,
+                        entryTypeLabel = entryTypeLabel,
+                        periodLabel = dateSelectorText,
+                        filterLabel = selectedMemberLabel
+                    )
+                    com.example.ui.components.PdfOptionsDialog(
+                        title = if (isTamil) "புதிய & பழைய பதிவு வரலாறு (PDF / Excel)" else "New & Old Entry History (PDF / Excel)",
+                        subtitle = if (isTamil) "வேலைப் பதிவு வரலாற்றை PDF அல்லது Excel (.xlsx) ஆக பகிரவும் / சேமிக்கவும்" else "Share or download New & Old work entry history as PDF or Excel (.xlsx)",
+                        isTamil = isTamil,
+                        onSharePdf = {
+                            buildEntryHistoryPdf()?.let {
+                                com.example.pdf.PdfGeneratorHelper.sharePdf(context, it, "Entry History - ${settings.businessName}")
+                            }
+                            showEntryHistoryExportDialog = false
+                        },
+                        onDownloadPdf = {
+                            buildEntryHistoryPdf()?.let {
+                                val displayName = "Work_Entry_History_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                                com.example.pdf.PdfGeneratorHelper.downloadPdfToDownloads(context, it, displayName, isTamil)
+                            }
+                            showEntryHistoryExportDialog = false
+                        },
+                        onShareExcel = {
+                            buildEntryHistoryExcel()?.let {
+                                com.example.excel.ExcelGeneratorHelper.shareExcel(context, it, "Entry History (.xlsx) - ${settings.businessName}")
+                            }
+                            showEntryHistoryExportDialog = false
+                        },
+                        onDownloadExcel = {
+                            buildEntryHistoryExcel()?.let {
+                                val displayName = "Work_Entry_History_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                                com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
+                            }
+                            showEntryHistoryExportDialog = false
+                        },
+                        onDismiss = { showEntryHistoryExportDialog = false }
+                    )
                 }
             }
 
@@ -941,8 +1288,18 @@ fun BusinessOverviewScreen(
                     val msg = buildJobWhatsAppMessage(job, settings.businessName, isTamil)
                     sendWhatsAppMessage(context, job.customerPhone, msg)
                 },
-                onSharePdf = {},
-                onDownloadPdf = {},
+                onSharePdf = {
+                    val file = com.example.pdf.PdfGeneratorHelper.generateJobReceiptPdf(context, settings, job)
+                    if (file != null) {
+                        com.example.pdf.PdfGeneratorHelper.sharePdf(context, file, "Job Receipt #${job.id} - ${settings.businessName}")
+                    }
+                },
+                onDownloadPdf = {
+                    val file = com.example.pdf.PdfGeneratorHelper.generateJobReceiptPdf(context, settings, job)
+                    if (file != null) {
+                        com.example.pdf.PdfGeneratorHelper.downloadPdfToDownloads(context, file, "Job_Receipt_${job.id}", isTamil)
+                    }
+                },
                 onDeleteRequest = {
                     onDeleteJob?.invoke(job)
                     selectedJobForDetail = null
@@ -1475,8 +1832,10 @@ private fun DayPickerDialog(
     onApply: (Long, Int, Int) -> Unit
 ) {
     val initialCal = remember(initialDateMillis) {
-        Calendar.getInstance().apply {
-            if (initialDateMillis > 0) timeInMillis = initialDateMillis
+        if (initialDateMillis > 0L) com.example.data.reporting.ReportTimeZone.calendar(initialDateMillis)
+        else {
+            val (y, m, d) = com.example.data.reporting.ReportTimeZone.currentDate()
+            com.example.data.reporting.ReportTimeZone.calendar(reportDay(y, m - 1, d))
         }
     }
     var viewYear by remember { mutableStateOf(initialCal.get(Calendar.YEAR)) }
@@ -1609,13 +1968,9 @@ private fun DayPickerDialog(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Calendar grid computation
+                    // Calendar grid computation in Asia/Kolkata
                     val cal = remember(viewYear, viewMonth) {
-                        Calendar.getInstance().apply {
-                            set(Calendar.YEAR, viewYear)
-                            set(Calendar.MONTH, viewMonth)
-                            set(Calendar.DAY_OF_MONTH, 1)
-                        }
+                        com.example.data.reporting.ReportTimeZone.calendar(reportDay(viewYear, viewMonth, 1))
                     }
                     val firstDayOfWeek = cal.get(Calendar.DAY_OF_WEEK)
                     val daysInMonth = cal.getActualMaximum(Calendar.DAY_OF_MONTH)
@@ -1690,11 +2045,8 @@ private fun DayPickerDialog(
 
                         Button(
                             onClick = {
-                                val targetCal = Calendar.getInstance().apply {
-                                    set(chosenYear, chosenMonth, chosenDay, 0, 0, 0)
-                                    set(Calendar.MILLISECOND, 0)
-                                }
-                                onApply(targetCal.timeInMillis, chosenYear, chosenMonth + 1)
+                                val targetMillis = reportDay(chosenYear, chosenMonth, chosenDay)
+                                onApply(targetMillis, chosenYear, chosenMonth + 1)
                             },
                             shape = RoundedCornerShape(20.dp),
                             colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF15803D)),

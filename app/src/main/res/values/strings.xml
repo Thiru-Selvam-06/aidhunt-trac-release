@@ -23,4 +23,12 @@
     <string name="expense_id_copied">Expense ID copied</string>
     <string name="expense_copy_full_id">Copy full ID</string>
     <string name="expense_tractor_prefix">Tractor</string>
+    <string name="monthly_business_statement_title">Monthly Business Statement</string>
+    <string name="monthly_business_statement_subtitle">Confirmed work, collections, funding &amp; cash reconciliation</string>
+    <string name="report_cash_only_net">Cash-Only Net</string>
+    <string name="report_total_operating_net">Total Operating Net</string>
+    <string name="report_unverified_status">Unverified</string>
+    <string name="report_verified_status">Verified</string>
+    <string name="report_pending_excluded_label">Pending / Unconfirmed Excluded</string>
+    <string name="report_cumulative_entitlement_note">Cumulative all-time Partner entitlement (invariant to report date filters)</string>
 </resources>

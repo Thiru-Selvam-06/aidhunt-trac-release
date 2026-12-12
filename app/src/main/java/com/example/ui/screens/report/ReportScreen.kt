@@ -159,11 +159,72 @@ fun ReportScreen(
     onConfirmSettlementRepayment: ((Long, () -> Unit, (String) -> Unit) -> Unit)? = null,
     onRejectSettlementRepayment: ((Long, String, () -> Unit, (String) -> Unit) -> Unit)? = null,
     pendingActions: List<com.example.data.entity.PendingOperationEntity> = emptyList(),
-    onExpenseSubViewActiveChanged: (Boolean) -> Unit = {}
+    onExpenseSubViewActiveChanged: (Boolean) -> Unit = {},
+    cashBalanceState: com.example.data.firebase.CashBalanceState = com.example.data.firebase.CashBalanceState(),
+    selectedReportingPeriod: com.example.data.reporting.ReportPeriodSpec = com.example.data.reporting.ReportPeriodSpec.defaultCurrentIstMonth(),
+    onUpdateReportingPeriod: (com.example.data.reporting.ReportPeriodSpec) -> Unit = {},
+    reportingSnapshotInput: com.example.data.reporting.ReportingSnapshotInput? = null
 ) {
     val isTamil = settings.language.equals("TA", ignoreCase = true)
     val hasLoanHistory = externalLoans.isNotEmpty() || externalLoanRepayments.isNotEmpty()
     val hasSettlementHistory = borrowingRequests.isNotEmpty() || settlementObligations.isNotEmpty() || settlementRepayments.isNotEmpty()
+    val effectiveCashState = remember(cashBalanceState, cashAdjustments, settings.workspaceId) {
+        if (cashBalanceState.workspaceId.isNotBlank() || cashAdjustments.isEmpty()) {
+            cashBalanceState
+        } else {
+            com.example.data.firebase.CashBalanceState(
+                workspaceId = settings.workspaceId,
+                enabled = true,
+                loaded = true,
+                confirmed = true,
+                edits = cashAdjustments
+            )
+        }
+    }
+    val resolvedSnapshotInput = reportingSnapshotInput ?: remember(
+        settings,
+        jobs,
+        payments,
+        customers,
+        expenses,
+        withdrawals,
+        partners,
+        workspaceMembers,
+        profitShareAllocations,
+        profitShareAllocationDetails,
+        effectiveCashState,
+        pendingActions,
+        externalLoans,
+        externalLoanRepayments,
+        settlementRepayments,
+        borrowingRequests,
+        settlementObligations,
+        borrowingOverview.reservedCash
+    ) {
+        com.example.data.reporting.ReportingSnapshotInput(
+            workspaceId = settings.workspaceId,
+            businessName = settings.businessName,
+            currency = settings.currency,
+            isTamil = settings.language.equals("TA", ignoreCase = true),
+            jobs = jobs,
+            payments = payments,
+            customers = customers,
+            expenses = expenses,
+            withdrawals = withdrawals,
+            partners = partners,
+            workspaceMembers = workspaceMembers,
+            profitShareAllocations = profitShareAllocations,
+            profitShareAllocationDetails = profitShareAllocationDetails,
+            cashBalanceState = effectiveCashState,
+            pendingOperations = pendingActions,
+            externalLoans = externalLoans,
+            externalLoanRepayments = externalLoanRepayments,
+            settlementRepayments = settlementRepayments,
+            borrowingRequests = borrowingRequests,
+            settlementObligations = settlementObligations,
+            reservedCash = borrowingOverview.reservedCash
+        )
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -214,7 +275,8 @@ fun ReportScreen(
                     actorName = actorName,
                     currentUid = currentUid,
                     externalLoans = externalLoans,
-                    onSubViewActiveChanged = onExpenseSubViewActiveChanged
+                    onSubViewActiveChanged = onExpenseSubViewActiveChanged,
+                    pendingActions = pendingActions
                 )
             }
             ReportSubPage.BALANCE_SHEET -> {
@@ -232,7 +294,12 @@ fun ReportScreen(
                     netBalance = netBalance,
                     initialScope = initialScope,
                     onUpdateFinancialScope = onUpdateFinancialScope,
-                    pendingActions = pendingActions
+                    pendingActions = pendingActions,
+                    cashBalanceState = effectiveCashState,
+                    externalLoans = externalLoans,
+                    externalLoanRepayments = externalLoanRepayments,
+                    settlementRepayments = settlementRepayments,
+                    reservedCash = borrowingOverview.reservedCash
                 )
             }
             ReportSubPage.BUSINESS_OVERVIEW -> {
@@ -260,7 +327,15 @@ fun ReportScreen(
                     onEditJob = onEditJob,
                     onDeleteJob = onDeleteJob,
                     isOwner = isOwner,
-                    currentUid = currentUid
+                    currentUid = currentUid,
+                    cashBalanceState = effectiveCashState,
+                    pendingActions = pendingActions,
+                    externalLoans = externalLoans,
+                    externalLoanRepayments = externalLoanRepayments,
+                    settlementRepayments = settlementRepayments,
+                    borrowingRequests = borrowingRequests,
+                    settlementObligations = settlementObligations,
+                    reservedCash = borrowingOverview.reservedCash
                 )
             }
             ReportSubPage.WITHDRAWAL -> {
@@ -293,7 +368,13 @@ fun ReportScreen(
                     onCancelBorrowing = onCancelBorrowing,
                     onOpenSettlements = if (hasSettlementHistory || FinancialFeatureAvailability.newLoanTransactionsEnabled) {
                         { onSubPageSelected(ReportSubPage.SETTLEMENTS) }
-                    } else null
+                    } else null,
+                    payments = payments,
+                    pendingActions = pendingActions,
+                    cashBalanceState = effectiveCashState,
+                    externalLoans = externalLoans,
+                    externalLoanRepayments = externalLoanRepayments,
+                    settlementRepayments = settlementRepayments
                 )
             }
             ReportSubPage.CUSTOMER_CREDIT_DUE -> {
@@ -328,7 +409,8 @@ fun ReportScreen(
                     isOwner = isOwner,
                     currentUid = currentUid,
                     ownerName = actorName,
-                    onDeleteCollection = onDeleteCollection
+                    onDeleteCollection = onDeleteCollection,
+                    pendingActions = pendingActions
                 )
             }
             ReportSubPage.EXTERNAL_LOANS -> {
@@ -366,6 +448,45 @@ fun ReportScreen(
                     onConfirmRepayment = { repId, onDone, onErr -> onConfirmSettlementRepayment?.invoke(repId, onDone, onErr) },
                     onRejectRepayment = { repId, reason, onDone, onErr -> onRejectSettlementRepayment?.invoke(repId, reason, onDone, onErr) }
                 )
+            }
+            ReportSubPage.MONTHLY_BUSINESS_STATEMENT -> {
+                if (com.example.data.auth.AuthorizationManager.canAccessPage(
+                        com.example.data.auth.AuthorizationManager.PAGE_MONTHLY_BUSINESS_STATEMENT,
+                        isOwner = isOwner,
+                        lockedPages = emptySet(),
+                        role = currentRole
+                    )
+                ) {
+                    MonthlyBusinessStatementScreen(
+                        snapshotInput = resolvedSnapshotInput,
+                        initialPeriodSpec = selectedReportingPeriod,
+                        onPeriodSpecChanged = onUpdateReportingPeriod
+                    )
+                } else {
+                    val synchronizedCustomers = remember(customers, jobs) {
+                        com.example.ui.util.FinancialCalculationEngine.synchronizeCustomers(customers, jobs)
+                    }
+                    ReportMenuDashboard(
+                        settings = settings,
+                        expensesCount = expenses.size,
+                        totalExpenses = totalExpenses,
+                        netBalance = netBalance,
+                        totalWithdrawn = totalWithdrawn,
+                        totalPendingDue = synchronizedCustomers.filter { it.balanceDue > 0 }.sumOf { it.balanceDue },
+                        pendingCustomersCount = synchronizedCustomers.count { it.balanceDue > 0 },
+                        hasLoanHistory = hasLoanHistory,
+                        hasSettlementHistory = hasSettlementHistory,
+                        payments = payments,
+                        jobs = jobs,
+                        workspaceMembers = workspaceMembers,
+                        currentUid = currentUid,
+                        isOwner = isOwner,
+                        currentRole = currentRole,
+                        initiateOldDatePick = false,
+                        onStartOldEntry = onStartOldEntry,
+                        onNavigate = onSubPageSelected
+                    )
+                }
             }
         }
     }
@@ -557,6 +678,91 @@ fun ReportMenuDashboard(
                                 tint = Color(0xFF0F172A),
                                 modifier = Modifier.size(20.dp)
                             )
+                        }
+                    }
+                }
+
+                val canViewMonthlyStatement = com.example.data.auth.AuthorizationManager.canAccessPage(
+                    com.example.data.auth.AuthorizationManager.PAGE_MONTHLY_BUSINESS_STATEMENT,
+                    isOwner = isOwner,
+                    lockedPages = emptySet(),
+                    role = currentRole
+                )
+                if (canViewMonthlyStatement) {
+                    // Monthly Business Statement Entry Card
+                    item {
+                        Card(
+                            shape = RoundedCornerShape(18.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White),
+                            border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 1.5.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { onNavigate(ReportSubPage.MONTHLY_BUSINESS_STATEMENT) }
+                                .testTag("report_menu_card_monthly_statement")
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 13.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(46.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(Color(0xFF14532D)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Assessment,
+                                        contentDescription = null,
+                                        tint = Color.White,
+                                        modifier = Modifier.size(24.dp)
+                                    )
+                                }
+
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Text(
+                                        text = if (isTamil) "மாதாந்திர வணிக அறிக்கை" else "Monthly Business Statement",
+                                        fontSize = 15.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color(0xFF0F172A)
+                                    )
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = if (isTamil) "ரொக்கம் & செயல்பாட்டு நிகர லாபம், பண இருப்பு, பங்குதாரர் கணக்கு" else "Dual profitability, cash reconciliation & partner accounts",
+                                        fontSize = 11.5.sp,
+                                        color = Color(0xFF64748B),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                Surface(
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = Color(0xFFDCFCE7)
+                                ) {
+                                    Text(
+                                        text = if (isTamil) "புதியது" else "Statement",
+                                        fontSize = 10.5.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF166534),
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+
+                                Icon(
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = null,
+                                    tint = Color(0xFF0F172A),
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
                         }
                     }
                 }

@@ -48,10 +48,12 @@ class FirestoreRepository(
 
     private val db: FirebaseFirestore? by lazy {
         try {
-            if (FirebaseApp.getApps(context).isEmpty()) {
-                FirebaseApp.initializeApp(context)
+            val app = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context)
+            if (app == null) {
+                Log.w(TAG, "FirebaseApp is not configured for this build variant; Firestore is unavailable.")
+                return@lazy null
             }
-            FirebaseFirestore.getInstance()
+            FirebaseFirestore.getInstance(app)
         } catch (e: Exception) {
             Log.e(TAG, "Error initializing Firestore: ${e.message}")
             null

@@ -44,10 +44,12 @@ class FirebaseAuthService(
 
     private val auth: FirebaseAuth? by lazy {
         try {
-            if (FirebaseApp.getApps(context).isEmpty()) {
-                FirebaseApp.initializeApp(context)
+            val app = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context)
+            if (app == null) {
+                Log.w(TAG, "FirebaseApp is not configured for this build variant; FirebaseAuth is unavailable.")
+                return@lazy null
             }
-            val instance = FirebaseAuth.getInstance()
+            val instance = FirebaseAuth.getInstance(app)
             if (com.example.BuildConfig.DEBUG) {
                 instance.firebaseAuthSettings.setAppVerificationDisabledForTesting(true)
                 Log.d("TRAC_AUTH", "DEBUG build: setAppVerificationDisabledForTesting(true)")
@@ -61,10 +63,12 @@ class FirebaseAuthService(
 
     private val firestore: FirebaseFirestore? by lazy {
         try {
-            if (FirebaseApp.getApps(context).isEmpty()) {
-                FirebaseApp.initializeApp(context)
+            val app = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context)
+            if (app == null) {
+                Log.w(TAG, "FirebaseApp is not configured for this build variant; FirebaseFirestore is unavailable.")
+                return@lazy null
             }
-            FirebaseFirestore.getInstance()
+            FirebaseFirestore.getInstance(app)
         } catch (e: Exception) {
             Log.e(TAG, "Error initializing FirebaseFirestore: ${e.message}")
             null

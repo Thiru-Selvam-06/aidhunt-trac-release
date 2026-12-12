@@ -13,4 +13,4 @@ fun duesFilterPartners(workspaceId: String, members: List<WorkspaceMember>): Lis
 /** Scope source jobs before aggregation; creator, collector and display names are never filter keys. */
 fun customerDuesForPartner(workspaceId: String, customers: List<CustomerEntity>, jobs: List<JobEntryEntity>, partnerUid: String?): List<CustomerEntity> =
     FinancialCalculationEngine.customersWithLedger(customers.filter { it.workspaceId == workspaceId },
-        jobs.filter { it.workspaceId == workspaceId && (partnerUid == null || it.entryForUid == partnerUid) })
+        jobs.filter { it.workspaceId == workspaceId && (partnerUid == null || it.financialAttributionUid.ifBlank { it.entryForUid } == partnerUid) })

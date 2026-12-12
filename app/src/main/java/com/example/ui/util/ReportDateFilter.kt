@@ -31,6 +31,8 @@ internal data class ReportDateFilter(
 ) {
     fun bounds(now: Long): LongRange? {
         if (period == ReportPeriod.ALL_TIME) return null
+        if (period == ReportPeriod.CUSTOM_RANGE && (from <= 0L || to <= 0L || from > to)) return LongRange.EMPTY
+        if (period in setOf(ReportPeriod.MONTH_YEAR, ReportPeriod.SPECIFIC_DATE) && from <= 0L) return LongRange.EMPTY
         val today = reportCalendar(now)
         val start = floorToDay(if (period in setOf(ReportPeriod.MONTH_YEAR, ReportPeriod.SPECIFIC_DATE, ReportPeriod.CUSTOM_RANGE)) from else now)
         val end = start.clone() as Calendar
@@ -39,8 +41,9 @@ internal data class ReportDateFilter(
             ReportPeriod.TODAY, ReportPeriod.SPECIFIC_DATE -> end.add(Calendar.DAY_OF_MONTH, 1)
             ReportPeriod.YESTERDAY -> start.add(Calendar.DAY_OF_MONTH, -1)
             ReportPeriod.THIS_WEEK -> {
-                start.add(Calendar.DAY_OF_MONTH, -((today.get(Calendar.DAY_OF_WEEK) - today.firstDayOfWeek + 7) % 7))
-                end.add(Calendar.DAY_OF_MONTH, 1)
+                start.add(Calendar.DAY_OF_MONTH, -((today.get(Calendar.DAY_OF_WEEK) - Calendar.MONDAY + 7) % 7))
+                end.timeInMillis = start.timeInMillis
+                end.add(Calendar.DAY_OF_MONTH, 7)
             }
             ReportPeriod.THIS_MONTH, ReportPeriod.LAST_MONTH, ReportPeriod.MONTH_YEAR -> {
                 start.set(Calendar.DAY_OF_MONTH, 1)
@@ -50,7 +53,8 @@ internal data class ReportDateFilter(
             }
             ReportPeriod.THIS_YEAR -> {
                 start.set(Calendar.DAY_OF_YEAR, 1)
-                end.add(Calendar.DAY_OF_MONTH, 1)
+                end.timeInMillis = start.timeInMillis
+                end.add(Calendar.YEAR, 1)
             }
             ReportPeriod.CUSTOM_RANGE -> {
                 end.timeInMillis = floorToDay(to).timeInMillis

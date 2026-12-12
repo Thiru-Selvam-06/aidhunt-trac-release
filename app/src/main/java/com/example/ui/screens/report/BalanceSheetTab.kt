@@ -67,7 +67,12 @@ fun BalanceSheetTab(
     netBalance: Double = 0.0,
     initialScope: FinancialScope = FinancialScope(mode = FinancialScopeMode.OVERALL),
     onUpdateFinancialScope: ((FinancialScope) -> Unit)? = null,
-    pendingActions: List<PendingOperationEntity> = emptyList()
+    pendingActions: List<PendingOperationEntity> = emptyList(),
+    cashBalanceState: com.example.data.firebase.CashBalanceState = com.example.data.firebase.CashBalanceState(),
+    externalLoans: List<ExternalLoanEntity> = emptyList(),
+    externalLoanRepayments: List<ExternalLoanRepaymentEntity> = emptyList(),
+    settlementRepayments: List<SettlementRepaymentEntity> = emptyList(),
+    reservedCash: Double = 0.0
 ) {
     val isTamil = settings.language.equals("TA", ignoreCase = true)
     val context = LocalContext.current
@@ -81,6 +86,42 @@ fun BalanceSheetTab(
 
     val report = remember(settings.workspaceId, payments, expenses, jobs, selectedTabMode, isTamil, pendingActions) {
         ReceiptPeriodReport.project(settings.workspaceId, payments, expenses, jobs, selectedTabMode, isTamil, pendingActions)
+    }
+    val balanceInput = remember(
+        settings, jobs, payments, customers, expenses, withdrawals,
+        partners, workspaceMembers, cashBalanceState, pendingActions,
+        externalLoans, externalLoanRepayments, settlementRepayments, reservedCash, isTamil
+    ) {
+        com.example.data.reporting.ReportingSnapshotInput(
+            workspaceId = settings.workspaceId,
+            businessName = settings.businessName,
+            currency = settings.currency,
+            isTamil = isTamil,
+            jobs = jobs,
+            payments = payments,
+            customers = customers,
+            expenses = expenses,
+            withdrawals = withdrawals,
+            partners = partners,
+            workspaceMembers = workspaceMembers,
+            cashBalanceState = cashBalanceState,
+            pendingOperations = pendingActions,
+            externalLoans = externalLoans,
+            externalLoanRepayments = externalLoanRepayments,
+            settlementRepayments = settlementRepayments,
+            reservedCash = reservedCash
+        )
+    }
+    val groupingMode = when (selectedTabMode) {
+        BalanceSheetTabMode.DAILY -> com.example.data.reporting.ReportPeriodMode.TODAY
+        BalanceSheetTabMode.MONTHLY -> com.example.data.reporting.ReportPeriodMode.MONTH_YEAR
+        BalanceSheetTabMode.YEARLY -> com.example.data.reporting.ReportPeriodMode.YEARLY
+    }
+    val balanceSnapshot = remember(balanceInput, groupingMode) {
+        com.example.data.reporting.ReportingProjectionEngine.projectBalanceSheet(
+            input = balanceInput,
+            groupingMode = groupingMode
+        )
     }
     val periodGroups = report.periods.map { period ->
         BreakdownPeriodGroup(period.key, period.title, period.timestamp, period.received, period.spent,
@@ -244,6 +285,143 @@ fun BalanceSheetTab(
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (netProfitMargin >= 0) Color(0xFF0F9D58) else Color(0xFFDC2626)
+                        )
+                    }
+                }
+            }
+        }
+
+        // 2b. Confirmed Financial Position & Cash Reconciliation (ReportingProjectionEngine)
+        item {
+            val prof = balanceSnapshot.profitability
+            val cashRec = balanceSnapshot.cashReconciliation
+            val disc = balanceSnapshot.disclosure
+            val confirmedWithdrawals = com.example.ui.util.FinancialCalculationEngine.roundMoney(
+                balanceSnapshot.buckets.sumOf { it.withdrawalsTotal }
+            )
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color.White),
+                border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
+                elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("balance_confirmed_projection_card")
+            ) {
+                Column(
+                    modifier = Modifier.padding(16.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isTamil) "உறுதிப்படுத்தப்பட்ட நிதி நிலை & ரொக்க ஒத்திசைவு" else "Confirmed Financial Position",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F5132)
+                        )
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = if (cashRec.closingCashBalance.isVerified) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+                        ) {
+                            Text(
+                                text = cashRec.closingCashBalance.displayText(isTamil) { formatInr(it, settings.currency) },
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = if (cashRec.closingCashBalance.isVerified) Color(0xFF166534) else Color(0xFF92400E),
+                                modifier = Modifier
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    .testTag("balance_cash_verification_badge")
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column {
+                            Text(
+                                text = if (isTamil) "ரொக்க நிகர லாபம்" else "Cash-Only Net",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF64748B)
+                            )
+                            Text(
+                                text = formatInr(prof.cashOnlyNet, settings.currency),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (prof.cashOnlyNet >= 0) Color(0xFF0F9D58) else Color(0xFFDC2626)
+                            )
+                        }
+                        Column(horizontalAlignment = Alignment.End) {
+                            Text(
+                                text = if (isTamil) "மொத்த செயல்பாட்டு லாபம்" else "Total Operating Net",
+                                fontSize = 11.5.sp,
+                                color = Color(0xFF64748B)
+                            )
+                            Text(
+                                text = formatInr(prof.totalOperatingNet, settings.currency),
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (prof.totalOperatingNet >= 0) Color(0xFF0F172A) else Color(0xFFDC2626)
+                            )
+                        }
+                    }
+
+                    HorizontalDivider(color = Color(0xFFF1F5F9))
+
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        BalanceProjectionLine(
+                            label = if (isTamil) "வணிகச் செலவு (Business Paid)" else "Business Paid Expenses",
+                            value = formatInr(prof.businessPaidExpensesNet, settings.currency)
+                        )
+                        BalanceProjectionLine(
+                            label = if (isTamil) "பங்குதாரர் நேரடிச் செலவு (I Paid)" else "Partner Personal (I Paid)",
+                            value = formatInr(prof.personallyFundedExpensesNet, settings.currency)
+                        )
+                        if (prof.loanFundedExpensesNet != 0.0) {
+                            BalanceProjectionLine(
+                                label = if (isTamil) "கடன் வழிச் செலவு (Loan Funded)" else "Loan Funded Expenses",
+                                value = formatInr(prof.loanFundedExpensesNet, settings.currency)
+                            )
+                        }
+                        BalanceProjectionLine(
+                            label = if (isTamil) "உறுதிப்படுத்தப்பட்ட எடுப்புகள்" else "Confirmed Withdrawals",
+                            value = formatInr(confirmedWithdrawals, settings.currency)
+                        )
+                        BalanceProjectionLine(
+                            label = if (isTamil) "தொடக்க ரொக்க இருப்பு" else "Opening Cash",
+                            value = cashRec.openingCashBalance.displayText(isTamil) { formatInr(it, settings.currency) }
+                        )
+                        BalanceProjectionLine(
+                            label = if (isTamil) "நிகர ரொக்க இயக்கம்" else "Verified Net Cash Movement",
+                            value = formatInr(cashRec.verifiedNetCashMovement, settings.currency)
+                        )
+                        BalanceProjectionLine(
+                            label = if (isTamil) "இறுதி ரொக்க இருப்பு" else "Closing Cash",
+                            value = cashRec.closingCashBalance.displayText(isTamil) { formatInr(it, settings.currency) }
+                        )
+                    }
+
+                    val pendingCount = disc.pendingAndRejected.pendingPaymentCount +
+                        disc.pendingAndRejected.pendingExpenseCount +
+                        disc.pendingAndRejected.pendingWithdrawalCount +
+                        disc.pendingAndRejected.pendingJobCount +
+                        disc.pendingAndRejected.rejectedQueueOpCount +
+                        disc.pendingAndRejected.blockedQueueOpCount
+                    if (pendingCount > 0) {
+                        Text(
+                            text = if (isTamil) {
+                                "$pendingCount ஒத்திசைக்கப்படாத / ஆய்வுப் பதிவுகள் உறுதிப்படுத்தப்பட்ட நிதி நிலையில் இருந்து விலக்கப்பட்டுள்ளன."
+                            } else {
+                                "$pendingCount pending or rejected operations excluded from confirmed financial totals."
+                            },
+                            fontSize = 11.sp,
+                            color = Color(0xFF92400E),
+                            modifier = Modifier.testTag("balance_confirmed_pending_excluded")
                         )
                     }
                 }
@@ -473,12 +651,24 @@ fun BalanceSheetTab(
             totalExpenses = report.totalExpenses,
             netBalance = report.netBalance,
             periodSummary = report.pdfRows(isTamil),
-            syncNotices = report.syncNotices(isTamil)
+            syncNotices = report.syncNotices(isTamil),
+            balanceSheetSnapshot = balanceSnapshot
+        )
+
+        fun buildExcel() = com.example.excel.ExcelGeneratorHelper.generateBalanceSheetExcel(
+            context = context,
+            settings = settings,
+            totalSales = report.totalReceived,
+            totalExpenses = report.totalExpenses,
+            netBalance = report.netBalance,
+            periodSummary = report.pdfRows(isTamil),
+            syncNotices = report.syncNotices(isTamil),
+            balanceSheetSnapshot = balanceSnapshot
         )
 
         PdfOptionsDialog(
-            title = if (isTamil) "இருப்புநிலை அறிக்கை PDF" else "Balance Sheet Report PDF",
-            subtitle = if (isTamil) "இருப்புநிலை அறிக்கையை பகிரவும் அல்லது பதிவிறக்கவும்" else "Share or download balance sheet report",
+            title = if (isTamil) "இருப்புநிலை அறிக்கை (PDF / Excel)" else "Balance Sheet Report (PDF / Excel)",
+            subtitle = if (isTamil) "இருப்புநிலை அறிக்கையை PDF அல்லது Excel (.xlsx) ஆக பகிரவும் / பதிவிறக்கவும்" else "Share or download balance sheet report as PDF or Excel (.xlsx)",
             isTamil = isTamil,
             onSharePdf = {
                 val file = buildPdf()
@@ -495,7 +685,44 @@ fun BalanceSheetTab(
                 }
                 showPdfDialog = false
             },
+            onShareExcel = {
+                buildExcel()?.let {
+                    com.example.excel.ExcelGeneratorHelper.shareExcel(context, it, "Balance Sheet Report (.xlsx) - ${settings.businessName}")
+                }
+                showPdfDialog = false
+            },
+            onDownloadExcel = {
+                buildExcel()?.let {
+                    val displayName = "Balance_Sheet_${selectedTabMode.name}_${System.currentTimeMillis()}"
+                    com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
+                }
+                showPdfDialog = false
+            },
             onDismiss = { showPdfDialog = false }
+        )
+    }
+}
+
+@Composable
+private fun BalanceProjectionLine(
+    label: String,
+    value: String
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = label,
+            fontSize = 12.sp,
+            color = Color(0xFF475569)
+        )
+        Text(
+            text = value,
+            fontSize = 12.5.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF0F172A)
         )
     }
 }

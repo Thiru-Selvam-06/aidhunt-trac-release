@@ -33,6 +33,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
+import com.example.data.reporting.ReportTimeZone
 import com.example.ui.util.ReportDateFilter
 import com.example.ui.util.ReportPeriod
 import com.example.ui.util.reportCalendar
@@ -41,6 +42,11 @@ import com.example.ui.util.reportDay
 import java.text.DateFormatSymbols
 import java.util.Calendar
 import java.util.Locale
+
+private fun currentIstDayMillis(): Long {
+    val (y, m, d) = ReportTimeZone.currentDate()
+    return reportDay(y, m - 1, d)
+}
 
 @Composable
 internal fun ReportDateFilterControl(
@@ -67,8 +73,12 @@ internal fun ReportDateFilterControl(
                         onClick = {
                             menuOpen = false
                             when (period) {
-                                ReportPeriod.SPECIFIC_DATE -> pickReportDate(context, filter.from.takeIf { filter.period == period } ?: System.currentTimeMillis(), isTamil) {
-                                    onChange(ReportDateFilter(period, it))
+                                ReportPeriod.SPECIFIC_DATE -> pickReportDate(
+                                    context,
+                                    filter.from.takeIf { filter.period == period && it > 0L } ?: currentIstDayMillis(),
+                                    isTamil
+                                ) {
+                                    onChange(ReportDateFilter(period, it, it))
                                 }
                                 ReportPeriod.MONTH_YEAR, ReportPeriod.CUSTOM_RANGE -> dialog = period
                                 else -> onChange(ReportDateFilter(period))
@@ -88,7 +98,8 @@ internal fun ReportDateFilterControl(
     }
     dialog?.let { period ->
         val initial = remember(filter, period) {
-            filter.takeIf { it.period == period } ?: ReportDateFilter(period, System.currentTimeMillis())
+            val todayIst = currentIstDayMillis()
+            filter.takeIf { it.period == period && it.from > 0L } ?: ReportDateFilter(period, todayIst, todayIst)
         }
         ReportPeriodDialog(initial, isTamil, onDismiss = { dialog = null }, onApply = {
             onChange(it)
@@ -106,9 +117,11 @@ internal fun ReportPeriodDialog(
 ) {
     val context = LocalContext.current
     val selectingMonth = initial.period == ReportPeriod.MONTH_YEAR
-    val initialCalendar = remember(initial) { reportCalendar(initial.from) }
-    var from by remember(initial) { mutableLongStateOf(initial.from) }
-    var to by remember(initial) { mutableLongStateOf(initial.to) }
+    val safeInitialFrom = remember(initial) { initial.from.takeIf { it > 0L } ?: currentIstDayMillis() }
+    val safeInitialTo = remember(initial) { initial.to.takeIf { it > 0L } ?: safeInitialFrom }
+    val initialCalendar = remember(safeInitialFrom) { reportCalendar(safeInitialFrom) }
+    var from by remember(initial) { mutableLongStateOf(safeInitialFrom) }
+    var to by remember(initial) { mutableLongStateOf(safeInitialTo) }
     var month by remember(initial) { mutableIntStateOf(initialCalendar.get(Calendar.MONTH)) }
     var year by remember(initial) { mutableIntStateOf(initialCalendar.get(Calendar.YEAR)) }
     val months = remember(isTamil) {
@@ -169,12 +182,16 @@ internal fun ReportPeriodDialog(
                 modifier = Modifier.testTag("apply_report_dates")
             ) { Text(if (isTamil) "பயன்படுத்து" else "Apply") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text(if (isTamil) "ரத்து" else "Cancel") } }
+        dismissButton = {
+            TextButton(onClick = onDismiss, modifier = Modifier.testTag("cancel_report_dates")) {
+                Text(if (isTamil) "ரத்து" else "Cancel")
+            }
+        }
     )
 }
 
 private fun pickReportDate(context: Context, value: Long, isTamil: Boolean, onPicked: (Long) -> Unit) {
-    val initial = reportCalendar(value)
+    val initial = reportCalendar(value.takeIf { it > 0L } ?: currentIstDayMillis())
     val locale = Locale.forLanguageTag(if (isTamil) "ta-IN" else "en-IN")
     val localized = ContextThemeWrapper(context, 0).apply {
         applyOverrideConfiguration(Configuration(context.resources.configuration).apply { setLocale(locale) })

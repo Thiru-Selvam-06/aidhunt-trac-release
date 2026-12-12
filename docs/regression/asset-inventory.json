@@ -17,6 +17,8 @@
     "app/src/main/java/com/example/ui/screens/report/ExpensesTab.kt",
     "app/src/main/java/com/example/ui/screens/report/ExternalLoansScreen.kt",
     "app/src/main/java/com/example/ui/screens/report/MemberFinancialData.kt",
+    "app/src/main/java/com/example/ui/screens/report/MonthlyBusinessStatementScreen.kt",
+    "app/src/main/java/com/example/ui/screens/report/MonthlyStatementSections.kt",
     "app/src/main/java/com/example/ui/screens/report/PartnerSettlementsScreen.kt",
     "app/src/main/java/com/example/ui/screens/report/ReceiptPeriodReport.kt",
     "app/src/main/java/com/example/ui/screens/report/ReportScreen.kt",
@@ -144,6 +146,8 @@
     "app/src/test/java/com/example/PurgeReconciliationProtocolTest.kt",
     "app/src/test/java/com/example/RecordIdentityPolicyTest.kt",
     "app/src/test/java/com/example/ReplicaSyncOrderingTest.kt",
+    "app/src/test/java/com/example/ReportingPhase2UiAndIntegrationTest.kt",
+    "app/src/test/java/com/example/ReportingProjectionEnginePhase1Test.kt",
     "app/src/test/java/com/example/ResponsiveLayoutUiTest.kt",
     "app/src/test/java/com/example/RetainedOperationWarningTest.kt",
     "app/src/test/java/com/example/RoomMigrationChainTest.kt",
@@ -203,45 +207,6 @@
     "functions/entry-deletion-policy.test.js",
     "functions/invitation-policy.test.js",
     "functions/migration/legacy-timestamps.test.js",
-    "functions/node_modules/@fastify/busboy/test/basename.test.js",
-    "functions/node_modules/@fastify/busboy/test/busboy-constructor.test.js",
-    "functions/node_modules/@fastify/busboy/test/busboy-emit.test.js",
-    "functions/node_modules/@fastify/busboy/test/decode-text-coverage.test.js",
-    "functions/node_modules/@fastify/busboy/test/decode-text.test.js",
-    "functions/node_modules/@fastify/busboy/test/decoder.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-constructor.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-coverage.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-endfinish.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-export.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-headerparser.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-malformed-header.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-multipart-extra-trailer.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-multipart-nolisteners.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-multipart.test.js",
-    "functions/node_modules/@fastify/busboy/test/dicer-write.test.js",
-    "functions/node_modules/@fastify/busboy/test/file-stream-limit.test.js",
-    "functions/node_modules/@fastify/busboy/test/get-limit.test.js",
-    "functions/node_modules/@fastify/busboy/test/multipart-constructor.test.js",
-    "functions/node_modules/@fastify/busboy/test/multipart-stream-pause.test.js",
-    "functions/node_modules/@fastify/busboy/test/parse-params.test.js",
-    "functions/node_modules/@fastify/busboy/test/streamsearch.test.js",
-    "functions/node_modules/@fastify/busboy/test/types-multipart-coverage.test.js",
-    "functions/node_modules/@fastify/busboy/test/types-multipart-epilogue.test.js",
-    "functions/node_modules/@fastify/busboy/test/types-multipart.test.js",
-    "functions/node_modules/@fastify/busboy/test/types-urlencoded.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.bypass.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.clone.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.disable.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.events.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.freeze.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.itemmaxage.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.lock.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.nokey.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.queumaxage.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.sync.clone.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.sync.events.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.sync.test.js",
-    "functions/node_modules/lru-memoizer/test/lru-memoizer.test.js",
     "functions/owner-activity.test.js",
     "functions/security.integration.test.js"
   ],
@@ -279,66 +244,6 @@
     "deleteWorkspaceEntry"
   ],
   "dao_queries": [
-    {
-      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
-      "method": "getById",
-      "sql": "SELECT * FROM app_notifications WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
-      "method": "getAllOnce",
-      "sql": "SELECT * FROM app_notifications WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id ASC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
-      "method": "markRead",
-      "sql": "UPDATE app_notifications SET isRead = 1, readAt = :readAt WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
-      "method": "pruneReadBefore",
-      "sql": "DELETE FROM app_notifications WHERE workspaceId = :workspaceId AND isRead = 1 AND createdAt < :cutoffMillis",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "observe",
-      "sql": "SELECT * FROM basic_customers WHERE workspaceId = :workspaceId ORDER BY name, id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "find",
-      "sql": "SELECT * FROM basic_customers WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "remove",
-      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "removeConfirmedAbsent",
-      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:retainedIds)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "removeAllConfirmed",
-      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "unsyncedCount",
-      "sql": "SELECT COUNT(*) FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 0",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
     {
       "source": "app/src/main/java/com/example/data/dao/Daos.kt",
       "method": "getPartnersForWorkspace",
@@ -1264,21 +1169,63 @@
       "status": "NOT VERIFIED: map each DAO query to executed assertions"
     },
     {
-      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
+      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
+      "method": "getById",
+      "sql": "SELECT * FROM app_notifications WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
+      "method": "getAllOnce",
+      "sql": "SELECT * FROM app_notifications WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id ASC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
+      "method": "markRead",
+      "sql": "UPDATE app_notifications SET isRead = 1, readAt = :readAt WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
+      "method": "pruneReadBefore",
+      "sql": "DELETE FROM app_notifications WHERE workspaceId = :workspaceId AND isRead = 1 AND createdAt < :cutoffMillis",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
       "method": "observe",
-      "sql": "SELECT * FROM expense_categories WHERE workspaceId = :workspaceId ORDER BY nameKey",
+      "sql": "SELECT * FROM basic_customers WHERE workspaceId = :workspaceId ORDER BY name, id",
       "status": "NOT VERIFIED: map each DAO query to executed assertions"
     },
     {
-      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
       "method": "find",
-      "sql": "SELECT * FROM expense_categories WHERE workspaceId = :workspaceId AND id = :id",
+      "sql": "SELECT * FROM basic_customers WHERE workspaceId = :workspaceId AND id = :id",
       "status": "NOT VERIFIED: map each DAO query to executed assertions"
     },
     {
-      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
-      "method": "acknowledge",
-      "sql": "UPDATE expense_categories SET isSynced = 1 WHERE workspaceId = :workspaceId AND id = :id",
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "remove",
+      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "removeConfirmedAbsent",
+      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:retainedIds)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "removeAllConfirmed",
+      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "unsyncedCount",
+      "sql": "SELECT COUNT(*) FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 0",
       "status": "NOT VERIFIED: map each DAO query to executed assertions"
     },
     {
@@ -1423,6 +1370,24 @@
       "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
       "method": "invalidateEntity",
       "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = 'Record permanently deleted' WHERE workspaceId = :wsId AND entityType = :type AND entityId = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
+      "method": "observe",
+      "sql": "SELECT * FROM expense_categories WHERE workspaceId = :workspaceId ORDER BY nameKey",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
+      "method": "find",
+      "sql": "SELECT * FROM expense_categories WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
+      "method": "acknowledge",
+      "sql": "UPDATE expense_categories SET isSynced = 1 WHERE workspaceId = :workspaceId AND id = :id",
       "status": "NOT VERIFIED: map each DAO query to executed assertions"
     },
     {
@@ -1667,18 +1632,6 @@
     }
   ],
   "repository_methods": {
-    "AuthRepository.kt": [
-      "startListening",
-      "signInWithGoogle",
-      "signInWithEmail",
-      "signUpWithEmail",
-      "sendPhoneOtp",
-      "verifyPhoneOtp",
-      "signOut",
-      "setAuthenticatedProfile",
-      "getInstance"
-    ],
-    "SyncResult.kt": [],
     "WorkspaceRepository.kt": [
       "enforceEntryIdentity",
       "effectiveEntryStartTimeForEdit",
@@ -1825,6 +1778,18 @@
       "begin",
       "invalidate",
       "check"
+    ],
+    "SyncResult.kt": [],
+    "AuthRepository.kt": [
+      "startListening",
+      "signInWithGoogle",
+      "signInWithEmail",
+      "signUpWithEmail",
+      "sendPhoneOtp",
+      "verifyPhoneOtp",
+      "signOut",
+      "setAuthenticatedProfile",
+      "getInstance"
     ],
     "WorkspaceRequestOutcome.kt": []
   }

@@ -1936,28 +1936,34 @@ fun PdfOptionsDialog(
     isTamil: Boolean = false,
     onSharePdf: () -> Unit,
     onDownloadPdf: () -> Unit,
+    onShareExcel: (() -> Unit)? = null,
+    onDownloadExcel: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
+    var pendingDownloadAction by remember { mutableStateOf<(() -> Unit)?>(null) }
     val permissionLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         contract = androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { _ ->
         // Whether granted or denied, download proceeds regardless
+        val action = pendingDownloadAction ?: onDownloadPdf
+        pendingDownloadAction = null
         onDismiss()
-        onDownloadPdf()
+        action()
     }
 
-    val handleDownloadClick = {
+    val handleDownloadClick: (() -> Unit) -> Unit = { downloadAction ->
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU &&
             androidx.core.content.ContextCompat.checkSelfPermission(
                 context,
                 android.Manifest.permission.POST_NOTIFICATIONS
             ) != android.content.pm.PackageManager.PERMISSION_GRANTED
         ) {
+            pendingDownloadAction = downloadAction
             permissionLauncher.launch(android.Manifest.permission.POST_NOTIFICATIONS)
         } else {
             onDismiss()
-            onDownloadPdf()
+            downloadAction()
         }
     }
     AlertDialog(
@@ -1984,7 +1990,7 @@ fun PdfOptionsDialog(
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 if (!subtitle.isNullOrBlank()) {
                     Text(
@@ -2008,14 +2014,14 @@ fun PdfOptionsDialog(
                         .testTag("btn_pdf_option_share")
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = ForestGreenHeader.copy(alpha = 0.12f),
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -2029,14 +2035,14 @@ fun PdfOptionsDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isTamil) "PDF பகிர்க (Share)" else "Share PDF",
-                                fontSize = 14.5.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimaryDark
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (isTamil) "வாட்ஸ்அப் அல்லது பிற செயலிகளில் அனுப்ப" else "Send via WhatsApp, Email, etc.",
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 color = TextMutedDark
                             )
                         }
@@ -2045,7 +2051,7 @@ fun PdfOptionsDialog(
 
                 // Option 2: Download / Save PDF
                 Surface(
-                    onClick = handleDownloadClick,
+                    onClick = { handleDownloadClick(onDownloadPdf) },
                     shape = RoundedCornerShape(12.dp),
                     color = SageCardBg,
                     border = androidx.compose.foundation.BorderStroke(1.dp, SageOutline.copy(alpha = 0.6f)),
@@ -2054,14 +2060,14 @@ fun PdfOptionsDialog(
                         .testTag("btn_pdf_option_download")
                 ) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Surface(
                             shape = CircleShape,
                             color = SuccessPaidGreen.copy(alpha = 0.15f),
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
@@ -2075,16 +2081,115 @@ fun PdfOptionsDialog(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = if (isTamil) "பதிவிறக்கம் செய்க (Save)" else "Download / Save PDF",
-                                fontSize = 14.5.sp,
+                                fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = TextPrimaryDark
                             )
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = if (isTamil) "மொபைல் பதிவிறக்கங்கள் கோப்புறையில் சேமிக்க" else "Save PDF directly to device Downloads",
-                                fontSize = 12.sp,
+                                fontSize = 11.5.sp,
                                 color = TextMutedDark
                             )
+                        }
+                    }
+                }
+
+                // Option 3: Share Excel (.xlsx)
+                if (onShareExcel != null) {
+                    Surface(
+                        onClick = {
+                            onDismiss()
+                            onShareExcel()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = SageCardBg,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, SageOutline.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_excel_option_share")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF15803D).copy(alpha = 0.14f),
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = null,
+                                        tint = Color(0xFF15803D),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isTamil) "Excel (.xlsx) பகிர்க" else "Share Excel (.xlsx)",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimaryDark
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (isTamil) "எக்செல் அட்டவணை கோப்பாக பகிர" else "Share genuine OpenXML spreadsheet",
+                                    fontSize = 11.5.sp,
+                                    color = TextMutedDark
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Option 4: Download / Save Excel (.xlsx)
+                if (onDownloadExcel != null) {
+                    Surface(
+                        onClick = { handleDownloadClick(onDownloadExcel) },
+                        shape = RoundedCornerShape(12.dp),
+                        color = SageCardBg,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, SageOutline.copy(alpha = 0.6f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_excel_option_download")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = Color(0xFF0369A1).copy(alpha = 0.14f),
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.FileDownload,
+                                        contentDescription = null,
+                                        tint = Color(0xFF0369A1),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isTamil) "Excel (.xlsx) பதிவிறக்கம் செய்க" else "Download / Save Excel (.xlsx)",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimaryDark
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (isTamil) "Downloads/Trac கோப்புறையில் சேமிக்க" else "Save .xlsx workbook to device Downloads",
+                                    fontSize = 11.5.sp,
+                                    color = TextMutedDark
+                                )
+                            }
                         }
                     }
                 }

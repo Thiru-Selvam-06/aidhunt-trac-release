@@ -235,14 +235,26 @@ fun CustomerCreditDueTab(
         if (selectedPartnerUid != null && filterPartners.none { it.uid == selectedPartnerUid }) selectedPartnerUid = null
     }
     val partnerJobs = remember(settings.workspaceId, jobs, selectedPartnerUid) {
-        jobs.filter { it.workspaceId == settings.workspaceId && (selectedPartnerUid == null || it.entryForUid == selectedPartnerUid) }
+        jobs.filter {
+            it.workspaceId == settings.workspaceId &&
+                (selectedPartnerUid == null || it.financialAttributionUid.ifBlank { it.entryForUid } == selectedPartnerUid)
+        }
     }
     var isFilterExpanded by remember { mutableStateOf(false) }
     var customStartDateMillis by remember {
-        mutableLongStateOf(Calendar.getInstance().apply { add(Calendar.DAY_OF_MONTH, -30) }.timeInMillis)
+        val cal = com.example.data.reporting.ReportTimeZone.floorToDay(System.currentTimeMillis()).apply {
+            add(Calendar.DAY_OF_MONTH, -30)
+        }
+        mutableLongStateOf(cal.timeInMillis)
     }
     var customEndDateMillis by remember {
-        mutableLongStateOf(Calendar.getInstance().timeInMillis)
+        val cal = com.example.data.reporting.ReportTimeZone.floorToDay(System.currentTimeMillis()).apply {
+            set(Calendar.HOUR_OF_DAY, 23)
+            set(Calendar.MINUTE, 59)
+            set(Calendar.SECOND, 59)
+            set(Calendar.MILLISECOND, 999)
+        }
+        mutableLongStateOf(cal.timeInMillis)
     }
     var selectedCustomer by remember { mutableStateOf<CustomerEntity?>(null) }
     var showUnusedCustomers by remember(settings.workspaceId, actorUid) { mutableStateOf(false) }
@@ -274,61 +286,77 @@ fun CustomerCreditDueTab(
         }
         Pair(map, nameMap)
     }
-    // Determine active date range
-    val (dateFilterStart, dateFilterEnd) = remember(selectedDateFilter, customStartDateMillis, customEndDateMillis) {
-        val cal = Calendar.getInstance()
+    val duesPeriodSpec = remember(selectedDateFilter, customStartDateMillis, customEndDateMillis) {
         when (selectedDateFilter) {
-            CreditDueDateFilter.ALL -> Pair(0L, Long.MAX_VALUE)
-            CreditDueDateFilter.TODAY -> {
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                Pair(cal.timeInMillis, Long.MAX_VALUE)
-            }
-            CreditDueDateFilter.THIS_WEEK -> {
-                cal.set(Calendar.DAY_OF_WEEK, cal.firstDayOfWeek)
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                Pair(cal.timeInMillis, Long.MAX_VALUE)
-            }
-            CreditDueDateFilter.THIS_MONTH -> {
-                cal.set(Calendar.DAY_OF_MONTH, 1)
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                Pair(cal.timeInMillis, Long.MAX_VALUE)
-            }
-            CreditDueDateFilter.LAST_30_DAYS -> {
-                cal.add(Calendar.DAY_OF_YEAR, -30)
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                Pair(cal.timeInMillis, Long.MAX_VALUE)
-            }
-            CreditDueDateFilter.THIS_YEAR -> {
-                cal.set(Calendar.DAY_OF_YEAR, 1)
-                cal.set(Calendar.HOUR_OF_DAY, 0)
-                cal.set(Calendar.MINUTE, 0)
-                cal.set(Calendar.SECOND, 0)
-                cal.set(Calendar.MILLISECOND, 0)
-                Pair(cal.timeInMillis, Long.MAX_VALUE)
-            }
-            CreditDueDateFilter.CUSTOM -> {
-                Pair(customStartDateMillis, customEndDateMillis)
-            }
+            CreditDueDateFilter.ALL -> com.example.data.reporting.ReportPeriodSpec.overall()
+            CreditDueDateFilter.TODAY -> com.example.data.reporting.ReportPeriodSpec(com.example.data.reporting.ReportPeriodMode.TODAY)
+            CreditDueDateFilter.THIS_WEEK -> com.example.data.reporting.ReportPeriodSpec(com.example.data.reporting.ReportPeriodMode.THIS_WEEK)
+            CreditDueDateFilter.THIS_MONTH -> com.example.data.reporting.ReportPeriodSpec(com.example.data.reporting.ReportPeriodMode.THIS_MONTH)
+            CreditDueDateFilter.LAST_30_DAYS -> com.example.data.reporting.ReportPeriodSpec.forCustomRange(
+                com.example.data.reporting.ReportTimeZone.floorToDay(System.currentTimeMillis()).apply {
+                    add(Calendar.DAY_OF_YEAR, -30)
+                }.timeInMillis,
+                System.currentTimeMillis()
+            )
+            CreditDueDateFilter.THIS_YEAR -> com.example.data.reporting.ReportPeriodSpec.forYear(
+                com.example.data.reporting.ReportTimeZone.currentDate().first
+            )
+            CreditDueDateFilter.CUSTOM -> com.example.data.reporting.ReportPeriodSpec.forCustomRange(
+                customStartDateMillis,
+                customEndDateMillis
+            )
         }
+    }
+    val resolvedDuesPeriodRange = remember(duesPeriodSpec) {
+        duesPeriodSpec.resolve()
+    }
+    // Determine active IST date range
+    val (dateFilterStart, dateFilterEnd) = remember(resolvedDuesPeriodRange) {
+        if (resolvedDuesPeriodRange.isOverall || !resolvedDuesPeriodRange.isValid) {
+            0L to Long.MAX_VALUE
+        } else {
+            val start = resolvedDuesPeriodRange.startMillis ?: 0L
+            val endInclusive = (resolvedDuesPeriodRange.endExclusiveMillis ?: Long.MAX_VALUE) - 1L
+            start to maxOf(start, endInclusive)
+        }
+    }
+    val duesSnapshotInput = remember(
+        settings,
+        customers,
+        jobs,
+        payments,
+        expenses,
+        partners,
+        workspaceMembers,
+        retainedOperations,
+        isTamil
+    ) {
+        com.example.data.reporting.ReportingSnapshotInput(
+            workspaceId = settings.workspaceId,
+            businessName = settings.businessName,
+            currency = settings.currency,
+            isTamil = isTamil,
+            jobs = jobs,
+            payments = payments,
+            customers = customers,
+            expenses = expenses,
+            partners = partners,
+            workspaceMembers = workspaceMembers,
+            pendingOperations = retainedOperations
+        )
+    }
+    val duesSnapshot = remember(duesSnapshotInput, selectedPartnerUid, duesPeriodSpec, isTamil) {
+        com.example.data.reporting.ReportingProjectionEngine.projectCustomerDues(
+            input = duesSnapshotInput,
+            partnerUid = selectedPartnerUid,
+            periodSpec = duesPeriodSpec,
+            isTamil = isTamil
+        )
     }
     val fullCustomerAccounts = remember(settings.workspaceId, customers, jobs) {
         customerDuesForPartner(settings.workspaceId, customers, jobs, null)
     }
-    val synchronizedCustomers = remember(settings.workspaceId, customers, jobs, selectedPartnerUid) {
-        customerDuesForPartner(settings.workspaceId, customers, jobs, selectedPartnerUid)
-    }
+    val synchronizedCustomers = duesSnapshot.liveCustomersAllTime
     val filteredCustomers = remember(
         synchronizedCustomers,
         partnerJobs,
@@ -377,28 +405,34 @@ fun CustomerCreditDueTab(
     val rankedCustomers = com.example.ui.util.CustomerIdentity.ranked(filteredCustomers, searchQuery, isTamil)
     val totalOutstanding = filteredCustomers.map { com.example.ui.util.FinancialCalculationEngine.roundNonNegativeMoney(it.balanceDue) }.filter { it > 0.0 }.sum()
     fun showCustomDatePickers() {
-        val cal = Calendar.getInstance()
-        cal.timeInMillis = customStartDateMillis
+        val cal = com.example.data.reporting.ReportTimeZone.calendar(customStartDateMillis)
         DatePickerDialog(
             context,
             { _, sYear, sMonth, sDay ->
-                val startCal = Calendar.getInstance().apply {
-                    set(sYear, sMonth, sDay, 0, 0, 0)
-                    set(Calendar.MILLISECOND, 0)
-                }
-                customStartDateMillis = startCal.timeInMillis
-                // Open End Date picker
-                val endCalInit = Calendar.getInstance()
-                endCalInit.timeInMillis = customEndDateMillis
+                val chosenStart = com.example.data.reporting.ReportTimeZone.istDayStart(sYear, sMonth + 1, sDay)
+                // Open End Date picker; validate order before updating state
+                val endCalInit = com.example.data.reporting.ReportTimeZone.calendar(customEndDateMillis)
                 DatePickerDialog(
                     context,
                     { _, eYear, eMonth, eDay ->
-                        val endCal = Calendar.getInstance().apply {
-                            set(eYear, eMonth, eDay, 23, 59, 59)
+                        val endDayStart = com.example.data.reporting.ReportTimeZone.istDayStart(eYear, eMonth + 1, eDay)
+                        val chosenEnd = com.example.data.reporting.ReportTimeZone.calendar(endDayStart).apply {
+                            set(Calendar.HOUR_OF_DAY, 23)
+                            set(Calendar.MINUTE, 59)
+                            set(Calendar.SECOND, 59)
                             set(Calendar.MILLISECOND, 999)
+                        }.timeInMillis
+                        if (endDayStart < chosenStart) {
+                            Toast.makeText(
+                                context,
+                                if (isTamil) "முடிவு தேதி தொடக்க தேதிக்கு முன் இருக்க முடியாது" else "End date cannot be before start date",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else {
+                            customStartDateMillis = chosenStart
+                            customEndDateMillis = chosenEnd
+                            selectedDateFilter = CreditDueDateFilter.CUSTOM
                         }
-                        customEndDateMillis = endCal.timeInMillis
-                        selectedDateFilter = CreditDueDateFilter.CUSTOM
                     },
                     endCalInit.get(Calendar.YEAR),
                     endCalInit.get(Calendar.MONTH),
@@ -439,6 +473,14 @@ fun CustomerCreditDueTab(
                     Column(modifier = Modifier.padding(12.dp)) {
                         Text(if (isTamil) "மொத்த நிலுவைத் தொகை" else "Total Outstanding Dues", fontSize = 11.sp, color = AlertDueRed, fontWeight = FontWeight.SemiBold)
                         Text(formatInr(totalOutstanding, settings.currency), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = AlertDueRed)
+                        if (duesSnapshot.isPeriodFiltered) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = if (isTamil) "தற்போதைய மொத்த நிலுவை: ${formatInr(duesSnapshot.liveTotalDues, settings.currency)}" else "Live all-time dues: ${formatInr(duesSnapshot.liveTotalDues, settings.currency)}",
+                                fontSize = 10.sp,
+                                color = TextSecondaryDark
+                            )
+                        }
                     }
                 }
                 OutlinedButton(
@@ -451,6 +493,29 @@ fun CustomerCreditDueTab(
                     Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = AlertDueRed, modifier = Modifier.size(18.dp))
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(if (isTamil) "PDF அறிக்கை" else "Bulk Export", color = ForestGreenHeader)
+                }
+            }
+        }
+        if (duesSnapshot.excludedPendingCount > 0) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFFFBEB),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, Color(0xFFFDE68A)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dues_pending_disclosure")
+                ) {
+                    Text(
+                        text = if (isTamil) {
+                            "${duesSnapshot.excludedPendingCount} நிலுவை/நிராகரிக்கப்பட்ட வேலை/வசூல் பதிவு(கள்) உறுதிப்படுத்தப்பட்ட நிலுவையில் சேர்க்கப்படவில்லை."
+                        } else {
+                            "${duesSnapshot.excludedPendingCount} pending/rejected job or payment record(s) excluded from confirmed dues."
+                        },
+                        fontSize = 11.5.sp,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
                 }
             }
         }
@@ -712,7 +777,7 @@ fun CustomerCreditDueTab(
                                     items(CreditDueDateFilter.values().toList()) { filter ->
                                         val isSelected = selectedDateFilter == filter
                                         val label = if (filter == CreditDueDateFilter.CUSTOM && selectedDateFilter == CreditDueDateFilter.CUSTOM) {
-                                            "${formatDate(customStartDateMillis)} - ${formatDate(customEndDateMillis)}"
+                                            "${com.example.data.reporting.ReportTimeZone.formatDate(customStartDateMillis, isTamil)} - ${com.example.data.reporting.ReportTimeZone.formatDate(customEndDateMillis, isTamil)}"
                                         } else {
                                             getLocalizedDateFilter(filter, isTamil)
                                         }
@@ -766,7 +831,8 @@ fun CustomerCreditDueTab(
                             Icon(Icons.Default.CalendarMonth, contentDescription = null, tint = DeepSageGreen, modifier = Modifier.size(16.dp))
                             Text(
                                 text = if (selectedDateFilter == CreditDueDateFilter.CUSTOM) {
-                                    if (isTamil) "நாட்காட்டி: ${formatDate(customStartDateMillis)} – ${formatDate(customEndDateMillis)}" else "Calendar: ${formatDate(customStartDateMillis)} – ${formatDate(customEndDateMillis)}"
+                                    if (isTamil) "நாட்காட்டி: ${com.example.data.reporting.ReportTimeZone.formatDate(customStartDateMillis, true)} – ${com.example.data.reporting.ReportTimeZone.formatDate(customEndDateMillis, true)}"
+                                    else "Calendar: ${com.example.data.reporting.ReportTimeZone.formatDate(customStartDateMillis, false)} – ${com.example.data.reporting.ReportTimeZone.formatDate(customEndDateMillis, false)}"
                                 } else {
                                     if (isTamil) "வடிகட்டி: ${getLocalizedDateFilter(selectedDateFilter, isTamil)}" else "Calendar Filter: ${selectedDateFilter.label}"
                                 },
@@ -792,6 +858,46 @@ fun CustomerCreditDueTab(
                                 Icon(Icons.Default.Close, contentDescription = if (isTamil) "அழி" else "Clear", tint = ForestGreenHeader, modifier = Modifier.size(14.dp))
                             }
                         }
+                    }
+                }
+            }
+        }
+        if (duesSnapshot.isPeriodFiltered && duesSnapshot.historicalBalanceNote.isNotBlank()) {
+            item {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFF0FDF4),
+                    border = androidx.compose.foundation.BorderStroke(1.dp, DeepSageGreen.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("dues_period_clarification_banner")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = (if (isTamil) "கால வேலை: " else "Period Billed: ") + formatInr(duesSnapshot.periodWorkBilled, settings.currency),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = ForestGreenHeader
+                            )
+                            Text(
+                                text = (if (isTamil) "கால வசூல்: " else "Period Collected: ") + formatInr(duesSnapshot.periodCollections, settings.currency),
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = DeepSageGreen
+                            )
+                        }
+                        Text(
+                            text = duesSnapshot.historicalBalanceNote,
+                            fontSize = 11.sp,
+                            color = TextSecondaryDark
+                        )
                     }
                 }
             }
@@ -1038,29 +1144,70 @@ fun CustomerCreditDueTab(
     }
 
     if (showBulkPdfOptionsDialog) {
+        val partnerFilterLabel = remember(selectedPartnerUid, filterPartners, isTamil) {
+            if (selectedPartnerUid == null) {
+                if (isTamil) "அனைத்து பங்குதாரர்கள்" else "All Partners"
+            } else {
+                filterPartners.firstOrNull { it.uid == selectedPartnerUid }?.displayName.orEmpty().ifBlank { "Partner" }
+            }
+        }
+        val dateFilterLabel = remember(selectedDateFilter, customStartDateMillis, customEndDateMillis, isTamil) {
+            if (selectedDateFilter == CreditDueDateFilter.CUSTOM) {
+                "${com.example.data.reporting.ReportTimeZone.formatDate(customStartDateMillis, isTamil)} - ${com.example.data.reporting.ReportTimeZone.formatDate(customEndDateMillis, isTamil)}"
+            } else {
+                getLocalizedDateFilter(selectedDateFilter, isTamil)
+            }
+        }
+        val statusLabel = getLocalizedStatusFilter(selectedStatusFilter, isTamil)
+        val sortLabel = getLocalizedSortOrder(selectedSortOrder, isTamil)
+        fun buildBulkDuesPdf() = PdfGeneratorHelper.generateBulkCustomerDuesPdf(
+            context = context,
+            settings = settings,
+            customers = rankedCustomers,
+            duesSnapshot = duesSnapshot,
+            statusFilterLabel = statusLabel,
+            partnerFilterLabel = partnerFilterLabel,
+            dateFilterLabel = dateFilterLabel,
+            sortLabel = sortLabel,
+            searchQuery = searchQuery
+        )
+        fun buildBulkDuesExcel() = com.example.excel.ExcelGeneratorHelper.generateBulkCustomerDuesExcel(
+            context = context,
+            settings = settings,
+            customers = rankedCustomers,
+            duesSnapshot = duesSnapshot,
+            statusFilterLabel = statusLabel,
+            partnerFilterLabel = partnerFilterLabel,
+            dateFilterLabel = dateFilterLabel,
+            sortLabel = sortLabel,
+            searchQuery = searchQuery
+        )
         PdfOptionsDialog(
-            title = if (isTamil) "மொத்த நிலுவை அறிக்கை PDF" else "Bulk Customer Dues Report PDF",
-            subtitle = if (isTamil) "வாடிக்கையாளர் நிலுவை அறிக்கையை பகிரவும் அல்லது சேமிக்கவும்" else "Share or save customer credit dues report",
+            title = if (isTamil) "மொத்த நிலுவை அறிக்கை (PDF / Excel)" else "Bulk Customer Dues Report (PDF / Excel)",
+            subtitle = if (isTamil) "வாடிக்கையாளர் நிலுவை அறிக்கையை PDF அல்லது Excel (.xlsx) ஆக பகிரவும் / சேமிக்கவும்" else "Share or save customer credit dues report as PDF or Excel (.xlsx)",
             isTamil = isTamil,
             onSharePdf = {
-                val file = PdfGeneratorHelper.generateBulkCustomerDuesPdf(
-                    context = context,
-                    settings = settings,
-                    customers = rankedCustomers
-                )
+                val file = buildBulkDuesPdf()
                 file?.let {
                     PdfGeneratorHelper.sharePdf(context, it, "Customer Credit Dues Report - ${settings.businessName}")
                 }
             },
             onDownloadPdf = {
-                val file = PdfGeneratorHelper.generateBulkCustomerDuesPdf(
-                    context = context,
-                    settings = settings,
-                    customers = rankedCustomers
-                )
+                val file = buildBulkDuesPdf()
                 file?.let {
                     val displayName = "Customer_Credit_Dues_${settings.businessName.ifBlank { "Business" }}"
                     PdfGeneratorHelper.downloadPdfToDownloads(context, it, displayName, isTamil)
+                }
+            },
+            onShareExcel = {
+                buildBulkDuesExcel()?.let {
+                    com.example.excel.ExcelGeneratorHelper.shareExcel(context, it, "Customer Credit Dues (.xlsx) - ${settings.businessName}")
+                }
+            },
+            onDownloadExcel = {
+                buildBulkDuesExcel()?.let {
+                    val displayName = "Customer_Credit_Dues_${settings.businessName.ifBlank { "Business" }}"
+                    com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
                 }
             },
             onDismiss = { showBulkPdfOptionsDialog = false }
@@ -1072,8 +1219,11 @@ fun CustomerCreditDueTab(
         val custJobs = jobs.filter {
             it.workspaceId == currentCustomer.workspaceId && it.customerId == currentCustomer.id
         }
+        val custPayments = payments.filter {
+            it.workspaceId == currentCustomer.workspaceId && it.customerId == currentCustomer.id
+        }
         PdfOptionsDialog(
-            title = if (isTamil) "வாடிக்கையாளர் அறிக்கை PDF" else "Customer Statement PDF",
+            title = if (isTamil) "வாடிக்கையாளர் அறிக்கை (PDF / Excel)" else "Customer Statement (PDF / Excel)",
             subtitle = if (isTamil) "${currentCustomer.name} அறிக்கை" else "Statement for ${currentCustomer.name}",
             isTamil = isTamil,
             onSharePdf = {
@@ -1081,7 +1231,8 @@ fun CustomerCreditDueTab(
                     context = context,
                     settings = settings,
                     customer = currentCustomer,
-                    jobs = custJobs
+                    jobs = custJobs,
+                    payments = custPayments
                 )
                 file?.let {
                     PdfGeneratorHelper.sharePdf(
@@ -1096,11 +1247,41 @@ fun CustomerCreditDueTab(
                     context = context,
                     settings = settings,
                     customer = customer,
-                    jobs = custJobs
+                    jobs = custJobs,
+                    payments = custPayments
                 )
                 file?.let {
                     val displayName = "Statement_${customer.name}"
                     PdfGeneratorHelper.downloadPdfToDownloads(context, it, displayName, isTamil)
+                }
+            },
+            onShareExcel = {
+                val file = com.example.excel.ExcelGeneratorHelper.generateCustomerStatementExcel(
+                    context = context,
+                    settings = settings,
+                    customer = currentCustomer,
+                    jobs = custJobs,
+                    payments = custPayments
+                )
+                file?.let {
+                    com.example.excel.ExcelGeneratorHelper.shareExcel(
+                        context = context,
+                        file = it,
+                        subject = if (isTamil) "டிராக்டர் அறிக்கை (.xlsx) - ${customer.name}" else "Tractor Statement (.xlsx) - ${customer.name}"
+                    )
+                }
+            },
+            onDownloadExcel = {
+                val file = com.example.excel.ExcelGeneratorHelper.generateCustomerStatementExcel(
+                    context = context,
+                    settings = settings,
+                    customer = customer,
+                    jobs = custJobs,
+                    payments = custPayments
+                )
+                file?.let {
+                    val displayName = "Statement_${customer.name}"
+                    com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
                 }
             },
             onDismiss = { pdfCustomerSelected = null }

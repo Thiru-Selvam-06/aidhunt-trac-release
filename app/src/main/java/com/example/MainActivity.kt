@@ -172,6 +172,8 @@ internal fun MainAppContent(
     val settlementObligations by viewModel.settlementObligations.collectAsState()
     val settlementRepayments by viewModel.settlementRepayments.collectAsState()
     val borrowingOverview by viewModel.borrowingOverview.collectAsState()
+    val selectedReportingPeriod by viewModel.selectedReportingPeriod.collectAsState()
+    val reportingSnapshotInput by viewModel.reportingSnapshotInput.collectAsState()
     val notifications by viewModel.notifications.collectAsState()
     val ownerVisit by viewModel.ownerVisit.collectAsState()
     val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsState()
@@ -288,6 +290,11 @@ internal fun MainAppContent(
                 }
                 ReportSubPage.SETTLEMENTS -> {
                     topBarTitle = if (isTamil) "கடன் & தீர்வுகள்" else "Partner Settlements"
+                    showBackButton = true
+                    onBackAction = { viewModel.setReportSubPage(ReportSubPage.MENU) }
+                }
+                ReportSubPage.MONTHLY_BUSINESS_STATEMENT -> {
+                    topBarTitle = if (isTamil) "மாதாந்திர வணிக அறிக்கை" else "Monthly Business Statement"
                     showBackButton = true
                     onBackAction = { viewModel.setReportSubPage(ReportSubPage.MENU) }
                 }
@@ -789,6 +796,7 @@ internal fun MainAppContent(
                                             ReportSubPage.COLLECTION_HISTORY -> com.example.data.auth.AuthorizationManager.PAGE_COLLECTION_HISTORY
                                             ReportSubPage.EXTERNAL_LOANS -> com.example.data.auth.AuthorizationManager.PAGE_EXTERNAL_LOANS
                                             ReportSubPage.SETTLEMENTS -> com.example.data.auth.AuthorizationManager.PAGE_SETTLEMENTS
+                                            ReportSubPage.MONTHLY_BUSINESS_STATEMENT -> com.example.data.auth.AuthorizationManager.PAGE_MONTHLY_BUSINESS_STATEMENT
                                             else -> null
                                         }
                                         if (subPage == ReportSubPage.OLD_ENTRY && !viewModel.canCreateOldEntry()) {
@@ -938,6 +946,11 @@ internal fun MainAppContent(
                                     settlementObligations = settlementObligations,
                                     settlementRepayments = settlementRepayments,
                                     borrowingOverview = borrowingOverview,
+                                    cashBalanceState = displayStateRaw.takeIf { it.workspaceId == activeWorkspaceId }
+                                        ?: com.example.data.firebase.CashBalanceState(),
+                                    selectedReportingPeriod = selectedReportingPeriod,
+                                    onUpdateReportingPeriod = viewModel::updateReportingPeriod,
+                                    reportingSnapshotInput = reportingSnapshotInput,
                                     canManageExternalLoans = viewModel.canManageExternalLoans(),
                                     onRecordExternalLoan = { lender, principal, interest, dest, note, dateMillis, onDone, onErr ->
                                         viewModel.recordExternalLoan(

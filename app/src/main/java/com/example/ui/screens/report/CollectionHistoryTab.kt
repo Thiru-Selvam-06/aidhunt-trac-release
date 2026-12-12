@@ -101,19 +101,61 @@ fun CollectionHistoryTab(
     isOwner: Boolean = false,
     currentUid: String = "",
     ownerName: String = "",
-    onDeleteCollection: ((Long) -> Unit)? = null
+    onDeleteCollection: ((Long) -> Unit)? = null,
+    pendingActions: List<com.example.data.entity.PendingOperationEntity> = emptyList()
 ) {
     val isTamil = settings.language.equals("TA", ignoreCase = true)
     val context = LocalContext.current
     val responsive = com.example.ui.theme.rememberResponsiveDimensions()
 
+    var dateFilter by remember(settings.workspaceId) { mutableStateOf(ReportDateFilter()) }
+    val snapshotInput = remember(
+        settings,
+        payments,
+        jobs,
+        partners,
+        workspaceMembers,
+        pendingActions,
+        isTamil
+    ) {
+        com.example.data.reporting.ReportingSnapshotInput(
+            workspaceId = settings.workspaceId,
+            businessName = settings.businessName,
+            currency = settings.currency,
+            isTamil = isTamil,
+            jobs = jobs,
+            payments = payments,
+            partners = partners,
+            workspaceMembers = workspaceMembers,
+            pendingOperations = pendingActions
+        )
+    }
+    val collectionSnapshot = remember(snapshotInput, dateFilter) {
+        com.example.data.reporting.ReportingProjectionEngine.projectCollectionHistory(
+            input = snapshotInput,
+            dateFilter = dateFilter
+        )
+    }
+    val confirmedJobsForSource = remember(settings.workspaceId, jobs, pendingActions) {
+        val unconfirmedJobUpserts = pendingActions
+            .filter {
+                it.workspaceId == settings.workspaceId &&
+                    it.state.uppercase() in setOf("PENDING", "BLOCKED", "REJECTED") &&
+                    it.mutationType.equals("UPSERT", ignoreCase = true) &&
+                    it.entityType.equals("JOB", ignoreCase = true)
+            }
+            .map { it.entityId }
+            .toSet()
+        jobs.filter { it.workspaceId == settings.workspaceId && it.isSynced && it.id !in unconfirmedJobUpserts }
+    }
+
     // Upgraded workspaces can contain both explicit Collections and older Entry receipts.
     // Reconcile their amounts for display without storing synthetic Collections.
-    val source = remember(settings.workspaceId, payments, jobs, workspaceMembers, isOwner, currentUid) {
+    val source = remember(settings.workspaceId, collectionSnapshot.confirmedPayments, confirmedJobsForSource, workspaceMembers, isOwner, currentUid) {
         authorizedCollectionSource(
             workspaceId = settings.workspaceId,
-            payments = payments,
-            jobs = jobs,
+            payments = collectionSnapshot.confirmedPayments,
+            jobs = confirmedJobsForSource,
             workspaceMembers = workspaceMembers,
             isOwner = isOwner,
             currentUid = currentUid
@@ -130,8 +172,8 @@ fun CollectionHistoryTab(
             collectedByRole = j.createdByRole.ifBlank { role }, notes = j.notes,
             tractorId = j.tractorId, tractorLabel = j.tractorLabel, isSynced = j.isSynced, createdAt = j.createdAt)
     }
-    val jobHistory = remember(settings.workspaceId, effectivePayments, jobs) {
-        visibleCollectionJobHistory(collectionJobHistory(settings.workspaceId, effectivePayments, jobs))
+    val jobHistory = remember(settings.workspaceId, effectivePayments, confirmedJobsForSource) {
+        visibleCollectionJobHistory(collectionJobHistory(settings.workspaceId, effectivePayments, confirmedJobsForSource))
     }
     val storedPaymentIds = source.payments.map { it.id }.toSet()
     val displayPayments = jobHistory.flatMap { group -> group.events.map { event ->
@@ -152,7 +194,6 @@ fun CollectionHistoryTab(
 
     var selectedMethodFilter by remember { mutableStateOf("All") }
     var selectedStatusFilter by remember(settings.workspaceId) { mutableStateOf("ACTIVE") }
-    var dateFilter by remember(settings.workspaceId) { mutableStateOf(ReportDateFilter()) }
     var sortOrder by remember(settings.workspaceId) { mutableStateOf(CollectionSort.NEWEST) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     val dateBounds = dateFilter.bounds(System.currentTimeMillis())
@@ -226,50 +267,229 @@ fun CollectionHistoryTab(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Summary Header Card
+        // Summary Header Card + Export PDF Button
         item {
+            var showCollectionPdfDialog by remember { mutableStateOf(false) }
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(12.dp),
                 colors = CardDefaults.cardColors(containerColor = SageCardBg),
                 elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
             ) {
-                Row(
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(16.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    Column {
-                        Text(
-                            text = if (selectedStatusFilter == "REVERSED") {
-                                if (isTamil) "திரும்பப் பெற்ற மொத்தத் தொகை" else "Total Reversed"
-                            } else if (isTamil) "மொத்த வசூல் தொகை" else "Total Collected",
-                            fontSize = 12.sp,
-                            color = TextSecondaryDark,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Text(
-                            text = formatInr(matchingTotal, settings.currency),
-                            fontSize = 22.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SuccessPaidGreen
-                        )
-                    }
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = SuccessPaidGreenBg
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(
-                            text = if (isTamil) "${visibleJobHistory.size} வேலைகள் · ${filteredPayments.distinctBy { it.id }.size} கட்டணங்கள்" else "${visibleJobHistory.size} Jobs · ${filteredPayments.distinctBy { it.id }.size} Payments",
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = SuccessPaidGreen
+                        Column {
+                            Text(
+                                text = if (selectedStatusFilter == "REVERSED") {
+                                    if (isTamil) "திரும்பப் பெற்ற மொத்தத் தொகை" else "Total Reversed"
+                                } else if (isTamil) "மொத்த வசூல் தொகை" else "Total Collected",
+                                fontSize = 12.sp,
+                                color = TextSecondaryDark,
+                                fontWeight = FontWeight.Medium
+                            )
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Text(
+                                text = formatInr(matchingTotal, settings.currency),
+                                fontSize = 22.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SuccessPaidGreen
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(20.dp),
+                            color = SuccessPaidGreenBg
+                        ) {
+                            Text(
+                                text = if (isTamil) "${visibleJobHistory.size} வேலைகள் · ${filteredPayments.distinctBy { it.id }.size} கட்டணங்கள்" else "${visibleJobHistory.size} Jobs · ${filteredPayments.distinctBy { it.id }.size} Payments",
+                                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = SuccessPaidGreen
+                            )
+                        }
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        androidx.compose.material3.OutlinedButton(
+                            onClick = { showCollectionPdfDialog = true },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, DeepSageGreen.copy(alpha = 0.25f)),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 5.dp),
+                            modifier = Modifier.testTag("btn_export_collection_pdf")
+                        ) {
+                            Text(
+                                text = if (isTamil) "PDF ஏற்றுமதி" else "Export PDF",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = ForestGreenHeader
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (showCollectionPdfDialog) {
+                val filterDesc = remember(
+                    dateFilter,
+                    selectedStatusFilter,
+                    selectedMethodFilter,
+                    selectedCollectorFilter,
+                    selectedTractorFilter,
+                    searchQuery,
+                    isTamil
+                ) {
+                    buildList {
+                        add(dateFilter.selectionLabel(isTamil))
+                        add("Status: $selectedStatusFilter")
+                        if (selectedMethodFilter != "All") add("Method: $selectedMethodFilter")
+                        if (!selectedCollectorFilter.isNullOrBlank()) add("Collector: $selectedCollectorFilter")
+                        if (!selectedTractorFilter.isNullOrBlank()) add("Tractor: $selectedTractorFilter")
+                        if (searchQuery.isNotBlank()) add("Search: $searchQuery")
+                    }.joinToString(" • ")
+                }
+                val exportEntities = remember(filteredPayments, settings.workspaceId) {
+                    filteredPayments.distinctBy { it.id }.map { p ->
+                        PaymentEntity(
+                            id = p.id,
+                            workspaceId = settings.workspaceId,
+                            jobEntryId = p.jobEntryId,
+                            customerName = p.customerName,
+                            tractorId = p.tractorId,
+                            tractorLabel = p.tractorLabel,
+                            amount = p.amount,
+                            paymentMethod = p.paymentMethod,
+                            collectedByUid = p.collectorUid,
+                            collectedByName = p.collectorName,
+                            collectedByRole = p.collectorRole,
+                            collectedAt = p.collectedAt,
+                            notes = p.notes,
+                            isSynced = p.isSynced,
+                            status = p.status,
+                            reversedAt = p.reversedAt,
+                            reversedByUid = p.reversedByUid
                         )
                     }
+                }
+                fun buildCollectionPdf() = com.example.pdf.PdfGeneratorHelper.generateCollectionHistoryPdf(
+                    context = context,
+                    settings = settings,
+                    payments = exportEntities,
+                    collectionSnapshot = collectionSnapshot,
+                    statusFilterLabel = selectedStatusFilter,
+                    methodFilterLabel = selectedMethodFilter,
+                    dateFilterLabel = dateFilter.selectionLabel(isTamil),
+                    collectorFilterLabel = selectedCollectorFilter ?: "All Collectors",
+                    tractorFilterLabel = selectedTractorFilter ?: "All Tractors",
+                    searchQuery = searchQuery
+                )
+                fun buildCollectionExcel() = com.example.excel.ExcelGeneratorHelper.generateCollectionHistoryExcel(
+                    context = context,
+                    settings = settings,
+                    payments = exportEntities,
+                    collectionSnapshot = collectionSnapshot,
+                    statusFilterLabel = selectedStatusFilter,
+                    methodFilterLabel = selectedMethodFilter,
+                    dateFilterLabel = dateFilter.selectionLabel(isTamil),
+                    collectorFilterLabel = selectedCollectorFilter ?: "All Collectors",
+                    tractorFilterLabel = selectedTractorFilter ?: "All Tractors",
+                    searchQuery = searchQuery
+                )
+                com.example.ui.components.PdfOptionsDialog(
+                    title = if (isTamil) "வசூல் வரலாறு அறிக்கை (PDF / Excel)" else "Collection History (PDF / Excel)",
+                    subtitle = if (isTamil) "வசூல் அறிக்கையை PDF அல்லது Excel (.xlsx) ஆக பகிரவும் / சேமிக்கவும்" else "Share or download collection history as PDF or Excel (.xlsx)",
+                    isTamil = isTamil,
+                    onSharePdf = {
+                        buildCollectionPdf()?.let {
+                            com.example.pdf.PdfGeneratorHelper.sharePdf(context, it, "Collection History - ${settings.businessName}")
+                        }
+                        showCollectionPdfDialog = false
+                    },
+                    onDownloadPdf = {
+                        buildCollectionPdf()?.let {
+                            val displayName = "Collection_History_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                            com.example.pdf.PdfGeneratorHelper.downloadPdfToDownloads(context, it, displayName, isTamil)
+                        }
+                        showCollectionPdfDialog = false
+                    },
+                    onShareExcel = {
+                        buildCollectionExcel()?.let {
+                            com.example.excel.ExcelGeneratorHelper.shareExcel(context, it, "Collection History (.xlsx) - ${settings.businessName}")
+                        }
+                        showCollectionPdfDialog = false
+                    },
+                    onDownloadExcel = {
+                        buildCollectionExcel()?.let {
+                            val displayName = "Collection_History_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                            com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
+                        }
+                        showCollectionPdfDialog = false
+                    },
+                    onDismiss = { showCollectionPdfDialog = false }
+                )
+            }
+        }
+
+        if (collectionSnapshot.excludedPendingCount > 0 || collectionSnapshot.disclosure.pendingAndRejected.pendingJobCount > 0) {
+            item {
+                val pendingTotalCount = collectionSnapshot.excludedPendingCount + collectionSnapshot.disclosure.pendingAndRejected.pendingJobCount
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFFFBEB),
+                    border = BorderStroke(1.dp, Color(0xFFFDE68A)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("collection_pending_notice")
+                ) {
+                    Text(
+                        text = if (isTamil) {
+                            "$pendingTotalCount நிலுவை/நிராகரிக்கப்பட்ட வசூல்/வேலை பதிவு(கள்) உறுதிப்படுத்தப்பட்ட மொத்தத்தில் சேர்க்கப்படவில்லை."
+                        } else {
+                            "$pendingTotalCount pending/rejected collection or job record(s) excluded from confirmed totals."
+                        },
+                        fontSize = 11.5.sp,
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
+                }
+            }
+        }
+
+        val hasUndatedReceipts = collectionSnapshot.collectionSummary.undatedExplicitCollected > 0.0 ||
+            collectionSnapshot.collectionSummary.undatedLegacyCollected > 0.0
+        if (dateFilter.period != com.example.ui.util.ReportPeriod.ALL_TIME && hasUndatedReceipts) {
+            item {
+                val undatedTotal = collectionSnapshot.collectionSummary.undatedExplicitCollected +
+                    collectionSnapshot.collectionSummary.undatedLegacyCollected
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = SoftSageGreen.copy(alpha = 0.45f),
+                    border = BorderStroke(1.dp, DeepSageGreen.copy(alpha = 0.25f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("collection_undated_notice")
+                ) {
+                    Text(
+                        text = if (isTamil) {
+                            "தேதி இல்லாத பழைய வசூல்கள் (${formatInr(undatedTotal, settings.currency)}) தேதி வடிகட்டலில் சேர்க்கப்படவில்லை; மொத்த காலத்தில் காணலாம்."
+                        } else {
+                            "Undated/historical receipts (${formatInr(undatedTotal, settings.currency)}) are omitted when filtering by date and shown under All Time."
+                        },
+                        fontSize = 11.5.sp,
+                        color = ForestGreenHeader,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                    )
                 }
             }
         }
