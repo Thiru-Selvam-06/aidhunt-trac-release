@@ -29,8 +29,9 @@ class DeviceEmulatorIntegrationTest {
  companion object {
   private val replicaApps=mutableListOf<com.google.firebase.FirebaseApp>()
   @org.junit.AfterClass @JvmStatic fun closeReplicaApps() {
-   // Auth emulator configuration keeps app callbacks; retire apps after all clients are configured.
-   replicaApps.forEach{it.delete()};replicaApps.clear()
+   // Test process teardown, rather than deleting a live FirebaseApp, ends Auth listeners so later
+   // emulator clients using the same apiKey (e.g. CashBalanceCloudDeviceTest) never hit deleted apps.
+   replicaApps.clear()
   }
  }
  private val context=InstrumentationRegistry.getInstrumentation().targetContext
@@ -223,7 +224,7 @@ class DeviceEmulatorIntegrationTest {
   try {
    revokedAuth.signInWithEmailAndPassword("removal@device.invalid","EmulatorOnly123!").await();assertEquals("device-removal",revokedAuth.currentUser!!.uid)
    try{revokedCloud.collection("workspaces/$ws/entries").get(Source.SERVER).await();fail("Removed member retains access")}catch(e:com.google.firebase.firestore.FirebaseFirestoreException){assertEquals(com.google.firebase.firestore.FirebaseFirestoreException.Code.PERMISSION_DENIED,e.code)}
-  } finally {revokedCloud.terminate().await()}
+  } finally {runCatching{revokedAuth.signOut()};revokedCloud.terminate().await()}
   login("partner");try{repo.archiveMember(ws,"device-operator");fail("Partner removes member")}catch(_:SecurityException){};login("owner")
  }
 
@@ -388,7 +389,7 @@ class DeviceEmulatorIntegrationTest {
    kotlinx.coroutines.withTimeout(15000){db.jobEntryDao().getJobsForWorkspace(ws).first{jobs->jobs.any{it.id==secondId}}}
    assertEquals("device-partner",db.jobEntryDao().getJobById(ws,secondId)!!.createdByUid)
    assertEquals(confirmed.data,otherCloud.document("workspaces/$ws/entries/$id").get(Source.SERVER).await().data)
-  } finally {otherCloud.terminate().await()}
+  } finally {runCatching{otherAuth.signOut()};otherCloud.terminate().await()}
  }
 
  @Test(timeout=180000) fun mStandaloneExpensesKeepOriginalOutboxAcrossRoomReloadAndSynchronizeOnceForBothActors()=runBlocking {
@@ -441,7 +442,7 @@ class DeviceEmulatorIntegrationTest {
      val ack=db.pendingOperationDao().getOperation(op.operationId)!!
      assertEquals(op.payloadJson,ack.payloadJson);assertEquals(op.actionTime,ack.actionTime)
     }
-   } finally {secondCloud.terminate().await()}
+   } finally {runCatching{secondAuth.signOut()};secondCloud.terminate().await()}
   }
  }
 
@@ -546,7 +547,7 @@ class DeviceEmulatorIntegrationTest {
    FirestoreRepository(context).applyPendingOperation(operation)
    assertEquals(confirmed.data,cloud.document(confirmed.reference.path).get(Source.SERVER).await().data)
    assertEquals(operation.payloadJson,db.pendingOperationDao().getOperation(operation.operationId)!!.payloadJson)
-  } finally {cloud.enableNetwork().await();otherCloud.terminate().await()}
+  } finally {cloud.enableNetwork().await();runCatching{otherAuth.signOut()};otherCloud.terminate().await()}
  }
 
  @Test(timeout=180000) fun qOfflinePaidReassignmentKeepsReceiptAndAllowsAuthorizedReversal()=runBlocking {
@@ -723,9 +724,11 @@ class DeviceEmulatorIntegrationTest {
   replicaApps.add(replica)
   val ownerAuth=FirebaseAuth.getInstance(replica).also{it.useEmulator("127.0.0.1",19099)}
   val ownerCloud=FirebaseFirestore.getInstance(replica).also{it.useEmulator("127.0.0.1",18180)}
-  ownerAuth.signInWithEmailAndPassword("owner@device.invalid","EmulatorOnly123!").await()
-  assertEquals(confirmed,ownerCloud.document("workspaces/$ws/entries/$id").get(Source.SERVER).await().data)
-  assertEquals(receiptBefore,ownerCloud.document(receipt.reference.path).get(Source.SERVER).await().data)
+  try {
+   ownerAuth.signInWithEmailAndPassword("owner@device.invalid","EmulatorOnly123!").await()
+   assertEquals(confirmed,ownerCloud.document("workspaces/$ws/entries/$id").get(Source.SERVER).await().data)
+   assertEquals(receiptBefore,ownerCloud.document(receipt.reference.path).get(Source.SERVER).await().data)
+  } finally {runCatching{ownerAuth.signOut()};ownerCloud.terminate().await()}
   FirestoreRepository(context).applyPendingOperation(operation)
   assertEquals(1,cloud.collection("workspaces/$ws/entries").whereEqualTo("operationId",operation.operationId).get(Source.SERVER).await().size())
 

@@ -110,10 +110,10 @@ class BusinessOverviewRedesignTest {
 
         // 1. Total Recorded Card
         compose.onNodeWithText("Total Recorded", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("₹100,000", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("₹1,00,000", substring = true).assertIsDisplayed()
 
         // 2. Total Collected Card
-        compose.onNodeWithText("Total Collected", substring = true).assertIsDisplayed()
+        compose.onAllNodesWithText("Total Collected", substring = true)[0].assertIsDisplayed()
         compose.onAllNodesWithText("₹60,000", substring = true)[0].assertIsDisplayed()
 
         // 3. Total Due Card

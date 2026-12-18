@@ -126,18 +126,32 @@ object FinancialCalculationEngine {
         val processedNames = mutableSetOf<String>()
         val bizName = businessName.trim()
 
+        val activeOwnerOrPartnerMembers = workspaceMembers.filter { member ->
+            member.uid.isNotBlank() &&
+                (authorizedWorkspace.isBlank() || member.workspaceId == authorizedWorkspace) &&
+                (member.status.equals("active", ignoreCase = true) || member.status.equals("removed", ignoreCase = true)) &&
+                RoleUtils.normalizeRole(member.role) in setOf(RoleUtils.ROLE_OWNER, RoleUtils.ROLE_PARTNER)
+        }
+        val hasPartnershipWorkspace = (authorizedWorkspace.isNotBlank() &&
+            hasBusinessPartnershipHistory(authorizedWorkspace, workspaceMembers)) ||
+            activeOwnerOrPartnerMembers.any { RoleUtils.normalizeRole(it.role) == RoleUtils.ROLE_PARTNER } ||
+            activeOwnerOrPartnerMembers.distinctBy { it.uid }.size > 1
+
         workspaceMembers.forEach { member ->
             if (member.uid.isNotBlank() && (authorizedWorkspace.isBlank() || member.workspaceId == authorizedWorkspace) && member.status.equals("active", ignoreCase = true)) {
-                val normalizedRole = com.example.data.auth.RoleUtils.normalizeRole(member.role)
-                if (normalizedRole in setOf(com.example.data.auth.RoleUtils.ROLE_OWNER, com.example.data.auth.RoleUtils.ROLE_PARTNER)) {
-                    val isOwnerRole = normalizedRole == com.example.data.auth.RoleUtils.ROLE_OWNER
+                val normalizedRole = RoleUtils.normalizeRole(member.role)
+                if (normalizedRole in setOf(RoleUtils.ROLE_OWNER, RoleUtils.ROLE_PARTNER)) {
+                    val displayRoleName = RoleUtils.getRoleDisplayName(
+                        businessDisplayRole(normalizedRole, hasPartnershipWorkspace),
+                        isTamil = false
+                    )
                     val detail = profitShareAllocationDetails[member.uid]
                     // Membership is the authoritative, current workspace display identity.
                     // Allocation details retain historical metadata and must not resurrect a stale name.
                     val rawName = member.displayName?.takeIf { it.isNotBlank() }
                         ?: detail?.displayName?.takeIf { it.isNotBlank() }
                         ?: member.email
-                        ?: if (isOwnerRole) "Owner" else "Partner"
+                        ?: displayRoleName
                     val cleanName = rawName.trim()
                     if (cleanName.isNotBlank() && (bizName.isBlank() || !cleanName.equals(bizName, ignoreCase = true))) {
                         val uid = member.uid
@@ -149,7 +163,7 @@ object FinancialCalculationEngine {
                                 ParticipantInfo(
                                     uid = uid,
                                     displayName = cleanName,
-                                    role = if (isOwnerRole) "Owner" else "Partner",
+                                    role = displayRoleName,
                                     percentage = configuredPct,
                                     phoneNumber = member.phoneNumber,
                                     isActive = detail?.isActive ?: (configuredPct > 0 || !hasCustomAllocation)
@@ -556,7 +570,12 @@ object FinancialCalculationEngine {
                 if (uid.isBlank()) "Attribution unavailable"
                 else cachedNames[uid] ?: "Member details unavailable"
             } else member.displayName.orEmpty().trim().ifBlank { member.email.orEmpty().trim() }.ifBlank { "Member" }
-            val pRole = if (member == null) "" else if (member.role.equals("owner", true)) "Owner" else member.role
+            val pRole = if (member == null) "" else resolveWorkspaceDisplayRole(
+                role = member.role,
+                workspaceId = authorizedWorkspace,
+                members = workspaceMembers,
+                isTamil = false
+            )
             val pJobs = scopedJobs.filter { beneficiary(it.financialAttributionUid.ifBlank { it.entryForUid }) == uid }
             val pExp = scopedExpenses.filter {
                 it.paidBy.equals("I Paid", ignoreCase = true) &&

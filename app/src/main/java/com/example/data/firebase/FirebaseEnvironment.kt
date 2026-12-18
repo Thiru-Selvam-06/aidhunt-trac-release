@@ -8,9 +8,12 @@ import com.google.firebase.firestore.FirebaseFirestore
 /** Demo builds have no production endpoints or fallback; USB reverse supplies loopback. */
 object FirebaseEnvironment {
     const val DEMO_PROJECT = "demo-aidhunt-v16"
-    private const val LIVE_PROJECT = "trac-aidhunt"
+    internal const val LIVE_PROJECT = "trac-aidhunt"
     const val STAGING_WORKSPACE = "ws_cf_staging_20261015_login_a62e71"
     private const val STAGING_WORKER = "https://aidhunt-trac-trusted-staging.aidhuntinformatics.workers.dev"
+
+    internal fun isRobolectricUnitTest(): Boolean =
+        "robolectric".equals(android.os.Build.FINGERPRINT, ignoreCase = true)
 
     val AUTHORIZED_STAGING_WORKSPACES = setOf(
         "ws_cf_staging_beb841c2f4d9475a",

@@ -9,7 +9,7 @@ import java.util.TimeZone
 
 internal val businessReportZone: TimeZone get() = TimeZone.getTimeZone("Asia/Kolkata")
 
-internal enum class ReportPeriod(val english: String, val tamil: String) {
+enum class ReportPeriod(val english: String, val tamil: String) {
     ALL_TIME("All Time", "எல்லா தேதிகளும்"),
     TODAY("Today", "இன்று"),
     YESTERDAY("Yesterday", "நேற்று"),
@@ -24,7 +24,7 @@ internal enum class ReportPeriod(val english: String, val tamil: String) {
     fun label(isTamil: Boolean): String = if (isTamil) tamil else english
 }
 
-internal data class ReportDateFilter(
+data class ReportDateFilter(
     val period: ReportPeriod = ReportPeriod.ALL_TIME,
     val from: Long = 0,
     val to: Long = from

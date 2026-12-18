@@ -7,16 +7,31 @@ import com.example.data.auth.RoleUtils
 import com.example.data.database.AppDatabase
 import com.example.data.entity.AppSettingsEntity
 import com.example.data.entity.CustomerEntity
+import com.example.data.entity.ExpenseEntity
 import com.example.data.entity.JobEntryEntity
+import com.example.data.entity.PartnerEntity
+import com.example.data.entity.PaymentEntity
 import com.example.data.entity.PendingOperationEntity
+import com.example.data.entity.WithdrawalEntity
 import com.example.data.firebase.AuthState
+import com.example.data.firebase.CashBalanceEdit
+import com.example.data.firebase.CashBalanceState
 import com.example.data.firebase.FirebaseAuthService
 import com.example.data.firebase.FirestoreRepository
+import com.example.data.firebase.WorkspaceMember
+import com.example.data.reporting.OpeningBalanceBasis
+import com.example.data.reporting.ReportPeriodMode
+import com.example.data.reporting.ReportPeriodSpec
+import com.example.data.reporting.ReportTimeZone
+import com.example.data.reporting.ReportingProjectionEngine
+import com.example.data.reporting.ReportingSnapshotInput
 import com.example.data.repository.WorkspaceRepository
 import com.example.data.repository.WorkspaceRequestFence
 import com.example.excel.ExcelGeneratorHelper
 import com.example.pdf.PdfGeneratorHelper
 import com.example.ui.util.FinancialFeatureAvailability
+import com.example.ui.util.FinancialScope
+import com.example.ui.util.FinancialScopeMode
 import com.google.firebase.FirebaseApp
 import com.google.firebase.FirebaseOptions
 import java.io.File
@@ -49,7 +64,7 @@ import org.robolectric.RobolectricTestRunner
  *    including the newly wired New & Old Entry History export in BusinessOverviewScreen,
  *    with strict role & workspace authorization enforcement.
  * 4. Frozen loan/settlement feature availability remains disabled and production release
- *    build configuration (applicationId, version 1.0.18 / 19, Room v24, signing gate) is intact.
+ *    build configuration (applicationId, version 1.0.19 / 20, Room v24, signing gate) is intact.
  */
 @RunWith(RobolectricTestRunner::class)
 class FinalReleaseCandidateRegressionTest {
@@ -416,11 +431,141 @@ class FinalReleaseCandidateRegressionTest {
         // Verify original release configuration & signing gate remain unmodified
         val gradleText = findRepoFile("app/build.gradle.kts").readText()
         assertTrue(gradleText.contains("applicationId = \"com.aistudio.aidhunttrac.cedlir\""))
-        assertTrue(gradleText.contains("versionCode = 19"))
-        assertTrue(gradleText.contains("versionName = \"1.0.18\""))
+        assertTrue(gradleText.contains("versionCode = 20"))
+        assertTrue(gradleText.contains("versionName = \"1.0.19\""))
         assertTrue(gradleText.contains("buildConfigField(\"boolean\", \"SHARED_PARTNER_JOB_DELETION\", \"true\")"))
         assertTrue(gradleText.contains("validateReleaseCredentials"))
         assertTrue(gradleText.contains("no fallback is permitted"))
+    }
+
+    @Test
+    fun verify07_generateRepresentativeSamplePdfAndExcelReports() {
+        configureSession(ownerUid, role = "OWNER", status = "ACTIVE")
+        val settings = AppSettingsEntity(
+            workspaceId = workspaceId,
+            businessName = "AIDHUNT Trac Demo Farm Services",
+            ownerName = "Thiru Selvam",
+            businessPhone = "9000000001",
+            businessAddress = "Salem, Tamil Nadu",
+            currency = "₹",
+            language = "EN"
+        )
+        val members = listOf(
+            WorkspaceMember(workspaceId = workspaceId, uid = ownerUid, displayName = "Thiru Selvam", role = "OWNER", status = "ACTIVE"),
+            WorkspaceMember(workspaceId = workspaceId, uid = partnerUid, displayName = "Partner Arjun", role = "PARTNER", status = "ACTIVE")
+        )
+        val partners = listOf(
+            PartnerEntity(id = 1L, workspaceId = workspaceId, name = "Thiru Selvam", phone = "9000000001", role = "Owner", firebaseUid = ownerUid),
+            PartnerEntity(id = 2L, workspaceId = workspaceId, name = "Partner Arjun", phone = "9000000002", role = "Partner", firebaseUid = partnerUid)
+        )
+        val tNov10 = ReportTimeZone.istDayStart(2026, 11, 10) + 10L * 3600_000L
+        val tNov12 = ReportTimeZone.istDayStart(2026, 11, 12) + 14L * 3600_000L
+        val tOct15 = ReportTimeZone.istDayStart(2026, 10, 15) + 9L * 3600_000L
+        val customers = listOf(
+            CustomerEntity(id = 1L, workspaceId = workspaceId, name = "Senthil Gounder", phone = "9842700001", location = "Attur", totalBilled = 7500.0, totalPaid = 4500.0, balanceDue = 3000.0, updatedAt = tNov10),
+            CustomerEntity(id = 2L, workspaceId = workspaceId, name = "Meenakshi Farms", phone = "9842700002", location = "Rasipuram", totalBilled = 4000.0, totalPaid = 4000.0, balanceDue = 0.0, updatedAt = tNov12)
+        )
+        val jobs = listOf(
+            JobEntryEntity(
+                id = 201L, workspaceId = workspaceId, customerId = 1L, customerName = "Senthil Gounder",
+                customerPhone = "9842700001", customerLocation = "Attur", tractorLabel = "Swaraj 744",
+                workType = "Cultivator", operatorName = "Ramesh", addedByPartner = "Thiru Selvam",
+                startTimeMillis = tNov10, endTimeMillis = tNov10 + 5L * 3600_000L, durationMinutes = 300L,
+                createdAt = tNov10, hourlyRate = 1500.0, totalAmount = 7500.0, amountReceived = 4500.0,
+                pendingAmount = 3000.0, isHistorical = false, entryForUid = ownerUid,
+                createdByUid = ownerUid, financialAttributionUid = ownerUid, isSynced = true
+            ),
+            JobEntryEntity(
+                id = 202L, workspaceId = workspaceId, customerId = 2L, customerName = "Meenakshi Farms",
+                customerPhone = "9842700002", customerLocation = "Rasipuram", tractorLabel = "Mahindra 575",
+                workType = "Rotavator", operatorName = "Kumar", addedByPartner = "Partner Arjun",
+                startTimeMillis = tOct15, endTimeMillis = tOct15 + 3L * 3600_000L, durationMinutes = 180L,
+                createdAt = tNov12, hourlyRate = 1333.33, totalAmount = 4000.0, amountReceived = 4000.0,
+                pendingAmount = 0.0, isHistorical = true, entryForUid = partnerUid,
+                createdByUid = ownerUid, financialAttributionUid = partnerUid, isSynced = true
+            )
+        )
+        val payments = listOf(
+            PaymentEntity(
+                id = 301L, workspaceId = workspaceId, jobEntryId = 201L, customerId = 1L,
+                customerName = "Senthil Gounder", tractorLabel = "Swaraj 744", amount = 4500.0,
+                paymentMethod = "Cash", collectedByUid = ownerUid, collectedByName = "Thiru Selvam",
+                collectedAt = tNov10 + 3600_000L, status = "ACTIVE", isSynced = true
+            ),
+            PaymentEntity(
+                id = 302L, workspaceId = workspaceId, jobEntryId = 202L, customerId = 2L,
+                customerName = "Meenakshi Farms", tractorLabel = "Mahindra 575", amount = 4000.0,
+                paymentMethod = "UPI", collectedByUid = partnerUid, collectedByName = "Partner Arjun",
+                collectedAt = tNov12, status = "ACTIVE", isSynced = true
+            )
+        )
+        val expenses = listOf(
+            ExpenseEntity(
+                id = 401L, workspaceId = workspaceId, expenseType = "Diesel", amount = 1500.0,
+                paidBy = "Business Paid", addedByPartner = "Thiru Selvam", paidByUid = ownerUid,
+                tractorLabel = "Swaraj 744", operatorName = "Ramesh", description = "Diesel fill",
+                dateTimestamp = tNov10 + 7200_000L, isSynced = true
+            ),
+            ExpenseEntity(
+                id = 402L, workspaceId = workspaceId, expenseType = "Maintenance", amount = 900.0,
+                paidBy = "I Paid", addedByPartner = "Partner Arjun", paidByUid = partnerUid,
+                tractorLabel = "Mahindra 575", operatorName = "Kumar", description = "Filter service",
+                dateTimestamp = tNov12 + 3600_000L, isSynced = true
+            )
+        )
+        val withdrawals = listOf(
+            WithdrawalEntity(
+                id = 501L, workspaceId = workspaceId, partnerName = "Thiru Selvam",
+                targetPartnerUid = ownerUid, category = "Share", amount = 1000.0,
+                note = "Monthly share withdrawal", timestamp = tNov12 + 7200_000L, isSynced = true
+            )
+        )
+        val cashState = CashBalanceState(
+            workspaceId = workspaceId, enabled = true, loaded = true, confirmed = true,
+            totalAdjustmentPaise = 25000L, revision = 1L,
+            edits = listOf(
+                CashBalanceEdit(
+                    id = "edit_rc_1", workspaceId = workspaceId, revision = 1L,
+                    beforePaise = 100000L, deltaPaise = 25000L, afterPaise = 125000L,
+                    reason = "Opening petty cash reconciliation",
+                    actorUid = ownerUid, actorName = "Thiru Selvam", confirmedAt = tNov10
+                )
+            )
+        )
+        val snapshotInput = ReportingSnapshotInput(
+            workspaceId = workspaceId, businessName = settings.businessName, currency = settings.currency,
+            isTamil = false, jobs = jobs, payments = payments, customers = customers, expenses = expenses,
+            withdrawals = withdrawals, partners = partners, workspaceMembers = members,
+            cashBalanceState = cashState, openingBalanceBasis = OpeningBalanceBasis.Unknown
+        )
+        val monthSpec = ReportPeriodSpec.forMonth(2026, 11)
+        val monthlySnapshot = ReportingProjectionEngine.projectMonthlyBusinessStatement(
+            input = snapshotInput, periodSpec = monthSpec
+        )
+        val overviewSnapshot = ReportingProjectionEngine.projectBusinessOverview(
+            input = snapshotInput, scope = FinancialScope(mode = FinancialScopeMode.OVERALL, workspaceId = workspaceId)
+        )
+
+        val generated = linkedMapOf(
+            "Sample_Monthly_Business_Statement.pdf" to PdfGeneratorHelper.generateMonthlyBusinessStatementPdf(context, settings, monthlySnapshot),
+            "Sample_Monthly_Business_Statement.xlsx" to ExcelGeneratorHelper.generateMonthlyBusinessStatementExcel(context, settings, monthlySnapshot),
+            "Sample_Business_Overview.pdf" to PdfGeneratorHelper.generateBusinessOverviewPdf(context, settings, overviewSnapshot),
+            "Sample_Business_Overview.xlsx" to ExcelGeneratorHelper.generateBusinessOverviewExcel(context, settings, overviewSnapshot),
+            "Sample_Entry_History.pdf" to PdfGeneratorHelper.generateEntryHistoryPdf(context, settings, jobs),
+            "Sample_Entry_History.xlsx" to ExcelGeneratorHelper.generateEntryHistoryExcel(context, settings, jobs)
+        )
+        generated.forEach { (name, file) ->
+            assertNotNull("Sample artifact $name must be generated", file)
+            assertTrue("Sample artifact $name must be non-empty", file!!.length() > 0L)
+        }
+
+        val exportDirProp = System.getProperty("rcSampleOutputDir")
+        if (!exportDirProp.isNullOrBlank()) {
+            val outDir = File(exportDirProp).apply { mkdirs() }
+            generated.forEach { (name, src) ->
+                src!!.copyTo(File(outDir, name), overwrite = true)
+            }
+        }
     }
 
     private fun findRepoFile(relativePath: String): File {

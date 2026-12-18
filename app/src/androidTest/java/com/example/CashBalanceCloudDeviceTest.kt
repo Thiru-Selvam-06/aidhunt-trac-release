@@ -112,6 +112,7 @@ class CashBalanceCloudDeviceTest {
             } catch(error:Throwable) { reopened.unbind();throw error }
         } finally {
             if(peerBound) peer.unbind()
+            runCatching { ownerAuth.signOut() }
             ownerDb.terminate().await()
             // Test process teardown, rather than deleting a live FirebaseApp, ends Auth listeners.
         }

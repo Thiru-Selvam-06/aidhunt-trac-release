@@ -487,9 +487,9 @@ class ReportingPhase3PdfAcceptanceTest {
         val texts = PdfGeneratorHelper.lastRenderReport!!.pages.flatMap { it.allDrawnTexts }
         assertTrue(texts.any { it.contains("₹2,400.00") })
         assertTrue(texts.any { it.contains("₹1,500.00") })
-        assertTrue(texts.any { it.contains("₹1,100.00") }) // Cash-Only Net
-        assertTrue(texts.any { it.contains("₹850.00") })   // Total Operating Net
-        assertTrue(texts.any { it.contains("₹1,800.00") }) // Verified Closing Cash
+        assertFalse(texts.any { it.contains("Cash Received Less Business-Paid Expenses") })
+        assertTrue(texts.any { it.contains("₹850.00") })   // Business Profit
+        assertTrue(texts.any { it.contains("₹1,800.00") }) // Closing Cash
 
         // Also verify Business Overview PDF, Balance Sheet PDF, Partner Account Statement PDF, Entry History PDF
         val overviewSnap = ReportingProjectionEngine.projectBusinessOverview(
@@ -885,14 +885,18 @@ class ReportingPhase3PdfAcceptanceTest {
         assertValidPdfFile(pdfFile)
 
         val allTexts = PdfGeneratorHelper.lastRenderReport!!.pages.flatMap { it.allDrawnTexts }
-        // Opening & Closing cash must be rendered as "Unverified", never ₹0.00
+        // Opening & Closing cash must render plain-language unverified status, never ₹0.00
         assertTrue(
-            "PDF must display 'Opening Cash Balance: Unverified' for unknown opening cash",
-            allTexts.any { it.contains("Opening Cash Balance: Unverified") }
+            "PDF must display plain unverified status for unknown opening cash",
+            allTexts.any { it.contains("Opening Cash: Starting cash not recorded") || it.contains("Opening Cash: Cash update waiting to sync") }
         )
         assertTrue(
-            "PDF must display 'Closing Cash Balance: Unverified' for unknown closing cash",
-            allTexts.any { it.contains("Closing Cash Balance: Unverified") }
+            "PDF must display plain unverified status for unknown closing cash",
+            allTexts.any { it.contains("Closing Cash: Closing cash cannot be established") || it.contains("Closing Cash: Cash update waiting to sync") }
+        )
+        assertFalse(
+            "PDF must never fabricate Opening Cash as ₹0.00",
+            allTexts.any { it.contains("Opening Cash: ₹0.00") }
         )
         assertTrue(
             "PDF must include DATA COMPLETENESS & RECONCILIATION DISCLOSURES",

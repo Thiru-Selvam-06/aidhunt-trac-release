@@ -88,6 +88,7 @@ import androidx.compose.material.icons.filled.MonetizationOn
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Policy
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.QrCode
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Settings
@@ -95,6 +96,7 @@ import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.runtime.collectAsState
 import com.example.data.auth.AuthorizationManager
 import com.example.ui.screens.report.ConfigurePercentagesDialog
 import com.example.ui.screens.report.getEligibleProfitShareParticipants
@@ -282,8 +284,32 @@ fun AccountScreen(
     authenticatedUserRole: String = "",
     profitShareAllocations: Map<String, Int> = emptyMap(),
     profitShareAllocationDetails: Map<String, com.example.data.firebase.ProfitShareAllocation> = emptyMap(),
-    onUpdateProfitShareAllocations: ((Map<String, Int>, Map<String, com.example.data.firebase.ProfitShareAllocation>) -> Unit)? = null
+    onUpdateProfitShareAllocations: ((Map<String, Int>, Map<String, com.example.data.firebase.ProfitShareAllocation>) -> Unit)? = null,
+    printerManager: com.example.printing.BluetoothPrinterManager? = null,
+    onPrinterHeaderTitleChange: (String) -> Unit = {},
+    currentUid: String = "",
+    jobs: List<com.example.data.entity.JobEntryEntity> = emptyList(),
+    payments: List<com.example.data.entity.PaymentEntity> = emptyList(),
+    expenses: List<com.example.data.entity.ExpenseEntity> = emptyList(),
+    withdrawals: List<com.example.data.entity.WithdrawalEntity> = emptyList(),
+    cashBalanceState: com.example.data.firebase.CashBalanceState = com.example.data.firebase.CashBalanceState(),
+    baseCalculatedCash: Double = 0.0,
+    onOpenWithdrawalsTakeAmount: () -> Unit = {},
+    onExportMyAccountPdf: ((MyAccountSnapshot) -> java.io.File?)? = null,
+    onExportMyAccountExcel: ((MyAccountSnapshot) -> java.io.File?)? = null,
+    onExportMyActivityPdf: ((MyAccountSnapshot) -> java.io.File?)? = null,
+    onExportMyActivityExcel: ((MyAccountSnapshot) -> java.io.File?)? = null
 ) {
+    val context = LocalContext.current
+    val resolvedPrinterManager = remember(printerManager) {
+        printerManager ?: com.example.printing.BluetoothPrinterManager(context.applicationContext)
+    }
+    val printerConnectionState by resolvedPrinterManager.connectionState.collectAsState()
+    val savedPrinterProfiles by resolvedPrinterManager.savedProfiles.collectAsState()
+    val isTamilForPrinter = settings.language.equals("TA", ignoreCase = true)
+    val printerSummaryBadge = remember(printerConnectionState, savedPrinterProfiles, isTamilForPrinter) {
+        resolvedPrinterManager.accountSummaryBadge(isTamilForPrinter)
+    }
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -292,6 +318,29 @@ fun AccountScreen(
         when (currentSubPage) {
             AccountSubPage.DELETED_USERS -> if (isCollaborationOwner) {
                 DeletedUsersPage(deletedUsers, { onSubPageSelected(AccountSubPage.MAIN) }, onPermanentlyDeleteUser, deletedUsersError)
+            }
+            AccountSubPage.MY_ACCOUNT -> {
+                MyAccountScreen(
+                    settings = settings,
+                    currentUid = currentUid,
+                    currentRole = authenticatedUserRole,
+                    authenticatedUserName = authenticatedUserName,
+                    jobs = jobs,
+                    payments = payments,
+                    expenses = expenses,
+                    withdrawals = withdrawals,
+                    workspaceMembers = workspaceMembers,
+                    partners = partners,
+                    profitShareAllocations = profitShareAllocations,
+                    profitShareAllocationDetails = profitShareAllocationDetails,
+                    cashBalanceState = cashBalanceState,
+                    baseCalculatedCash = baseCalculatedCash,
+                    onOpenWithdrawalsTakeAmount = onOpenWithdrawalsTakeAmount,
+                    onExportMyAccountPdf = onExportMyAccountPdf,
+                    onExportMyAccountExcel = onExportMyAccountExcel,
+                    onExportMyActivityPdf = onExportMyActivityPdf,
+                    onExportMyActivityExcel = onExportMyActivityExcel
+                )
             }
             AccountSubPage.MAIN -> {
                 AccountMainDashboard(
@@ -320,7 +369,8 @@ fun AccountScreen(
                     onLogout = onLogout,
                     currentPersonalHourlyRate = currentPersonalHourlyRate,
                     authenticatedUserName = authenticatedUserName,
-                    authenticatedUserRole = authenticatedUserRole
+                    authenticatedUserRole = authenticatedUserRole,
+                    printerSummaryBadge = printerSummaryBadge
                 )
             }
             AccountSubPage.MANAGE_TRACTORS -> {
@@ -437,6 +487,14 @@ fun AccountScreen(
                     onRetryRejectedCollection = onRetryRejectedCollection
                 )
             }
+            AccountSubPage.PRINTER_SETTINGS -> {
+                com.example.ui.screens.printer.PrinterSettingsRoot(
+                    printerManager = resolvedPrinterManager,
+                    isTamil = isTamilForPrinter,
+                    onExitToAccount = { onSubPageSelected(AccountSubPage.MAIN) },
+                    onHeaderTitleChange = onPrinterHeaderTitleChange
+                )
+            }
         }
     }
 }
@@ -467,7 +525,8 @@ fun AccountMainDashboard(
     onLogout: () -> Unit,
     currentPersonalHourlyRate: Double? = null,
     authenticatedUserName: String = "",
-    authenticatedUserRole: String = ""
+    authenticatedUserRole: String = "",
+    printerSummaryBadge: String = ""
 ) {
     val context = LocalContext.current
     val isTamil = settings.language.equals("TA", ignoreCase = true)
@@ -841,6 +900,63 @@ fun AccountMainDashboard(
                 }
             }
         }
+        // 1.5. Prominent My Account (எனது கணக்கு) Entry Card above ACCOUNT & FLEET
+        item {
+            Card(
+                shape = RoundedCornerShape(16.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF0FDF4)),
+                border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onNavigate(AccountSubPage.MY_ACCOUNT) }
+                    .testTag("btn_nav_my_account_card")
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 16.dp, vertical = 14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    Surface(
+                        shape = CircleShape,
+                        color = Color(0xFF072D18),
+                        modifier = Modifier.size(42.dp)
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Icon(
+                                imageVector = Icons.Default.Person,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+                    }
+                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = if (isTamil) "எனது கணக்கு" else "My Account",
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF072D18)
+                        )
+                        Text(
+                            text = if (isTamil)
+                                "என் லாபப் பங்கு, செலவுகள், எடுப்புகள், முன்பணம் & செயல்பாடுகள்"
+                            else
+                                "Your profit share, expenses, withdrawals, advances & activity history",
+                            fontSize = 12.sp,
+                            color = Color(0xFF166534)
+                        )
+                    }
+                    Icon(
+                        imageVector = Icons.Default.ChevronRight,
+                        contentDescription = if (isTamil) "எனது கணக்கைத் திற" else "Open My Account",
+                        tint = Color(0xFF072D18),
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+            }
+        }
         // =========================================================================
         // 2. Section 1: ACCOUNT & FLEET
         // =========================================================================
@@ -1156,6 +1272,15 @@ fun AccountMainDashboard(
                         badgeText = "${settings.currency}${com.example.ui.components.formatAmountText(personalRateForBadge)}/hr",
                         testTag = "btn_nav_settings",
                         onClick = { onNavigate(AccountSubPage.SETTINGS) }
+                    )
+                    HorizontalDivider(color = Color(0xFFF3F4F6), thickness = 1.dp)
+                    // Printer Settings row (placed after Business Preferences and before Room SQLite & Cloud Push)
+                    AccountSectionItem(
+                        icon = Icons.Default.Print,
+                        title = if (isTamil) "பிரிண்டர் அமைப்புகள்" else "Printer Settings",
+                        badgeText = printerSummaryBadge.ifBlank { if (isTamil) "அமைக்கப்படவில்லை" else "Not configured" },
+                        testTag = "btn_nav_printer_settings",
+                        onClick = { onNavigate(AccountSubPage.PRINTER_SETTINGS) }
                     )
                     HorizontalDivider(color = Color(0xFFF3F4F6), thickness = 1.dp)
                     // Room SQLite & Cloud Push row
@@ -3055,9 +3180,9 @@ fun ManagePartnersPage(
                             )
                             Text(
                                 text = if (isTamil)
-                                    "பங்குதாரர்களை வணிக உரிமையாளர் மட்டுமே சேர்க்க/நீக்க முடியும்."
+                                    "பங்குதாரர் சேர்க்கை / நீக்கம் முதன்மை பங்குதாரரால் (${settings.ownerName.ifBlank { "பங்குதாரர்" }}) நிர்வகிக்கப்படுகிறது."
                                 else
-                                    "Partner memberships are managed by the business owner (${settings.ownerName.ifBlank { "Owner" }}).",
+                                    "Partner memberships are managed by ${settings.ownerName.ifBlank { "the primary Partner" }}.",
                                 fontSize = 11.sp,
                                 color = TextSecondaryDark
                             )

@@ -82,6 +82,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -183,7 +184,10 @@ fun NewEntryScreen(
     onResolvePersonalRate: (String) -> Double = { 1100.0 },
     customExpenseCategories: List<String> = emptyList(),
     onAddExpenseCategory: ((String, (String) -> Unit, (String) -> Unit) -> Unit)? = null,
-    basicCustomerCreationEnabled: Boolean = false
+    basicCustomerCreationEnabled: Boolean = false,
+    printerManager: com.example.printing.BluetoothPrinterManager? = null,
+    onOpenPrinterSettings: (() -> Unit)? = null,
+    onSaveJobWithPrintOption: ((JobEntryEntity, ExpenseEntity?, List<ExpenseEntity>, Boolean) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isTamil = settings.language.equals("TA", ignoreCase = true)
@@ -211,6 +215,19 @@ fun NewEntryScreen(
         }
     }
     val effectiveIsSaving = isSaving || localIsSaving
+    val printerPrefsState = printerManager?.preferences?.collectAsState()
+    val printerConnState = printerManager?.connectionState?.collectAsState()
+    val savedPrintersState = printerManager?.savedProfiles?.collectAsState()
+    val printerPrefs = printerPrefsState?.value
+    val printerConn = printerConnState?.value ?: com.example.printing.PrinterConnectionState.Disconnected()
+    val activePrinterProfile = (printerConn as? com.example.printing.PrinterConnectionState.Connected)?.profile
+        ?: savedPrintersState?.value?.firstOrNull {
+            it.address.equals(printerPrefs?.defaultPrinterAddress, ignoreCase = true)
+        } ?: savedPrintersState?.value?.firstOrNull()
+    val defaultPrintAfterSave = printerPrefs?.let { it.printingEnabled && it.autoPrintWorkBill } ?: false
+    var printReceiptAfterSave by remember(draft.entryId, draft.isReviewScreenVisible, defaultPrintAfterSave) {
+        mutableStateOf(defaultPrintAfterSave)
+    }
 
     // Handle Back Press when on Review Screen or Dialogs to prevent accidental screen close
     BackHandler(enabled = draft.isReviewScreenVisible) {
@@ -599,6 +616,12 @@ fun NewEntryScreen(
                 )
             },
             isSaving = effectiveIsSaving,
+            showPrinterSection = printerManager != null,
+            activePrinter = activePrinterProfile,
+            printerConnectionState = printerConn,
+            printAfterSave = printReceiptAfterSave,
+            onPrintAfterSaveChange = { printReceiptAfterSave = it },
+            onChangePrinter = { onOpenPrinterSettings?.invoke() },
             onBackToEdit = {
                 if (!effectiveIsSaving) {
                     onUpdateDraft(draft.copy(isReviewScreenVisible = false))
@@ -755,7 +778,12 @@ fun NewEntryScreen(
                 }
 
                 val retainedExpenses = draft.retainExpenseHistory(allLinkedExpenses)
-                onSaveJob(draft.retainUneditedWork(job), retainedExpenses.firstOrNull(), retainedExpenses)
+                val finalJobToSave = draft.retainUneditedWork(job)
+                if (onSaveJobWithPrintOption != null) {
+                    onSaveJobWithPrintOption(finalJobToSave, retainedExpenses.firstOrNull(), retainedExpenses, printReceiptAfterSave)
+                } else {
+                    onSaveJob(finalJobToSave, retainedExpenses.firstOrNull(), retainedExpenses)
+                }
             }
         )
     } else {
@@ -2356,6 +2384,12 @@ fun FullReviewAndSaveScreen(
     linkedExpense: ExpenseEntity?,
     linkedExpenses: List<ExpenseEntity> = emptyList(),
     isSaving: Boolean = false,
+    showPrinterSection: Boolean = false,
+    activePrinter: com.example.printing.ThermalPrinterProfile? = null,
+    printerConnectionState: com.example.printing.PrinterConnectionState = com.example.printing.PrinterConnectionState.Disconnected(),
+    printAfterSave: Boolean = false,
+    onPrintAfterSaveChange: (Boolean) -> Unit = {},
+    onChangePrinter: () -> Unit = {},
     onBackToEdit: () -> Unit,
     onConfirmSave: () -> Unit
 ) {
@@ -2526,6 +2560,23 @@ fun FullReviewAndSaveScreen(
             }
         }
 
+        if (showPrinterSection) {
+            item {
+                com.example.ui.screens.printer.InlineSavePrintControlCard(
+                    title = if (isTamil) "சேமித்த பின் ரசீது அச்சிடு" else "Print receipt after save",
+                    subtitle = if (isTamil) "இந்த வேலை ரசீதை அச்சிடு" else "Print this work bill receipt",
+                    checked = printAfterSave,
+                    onCheckedChange = onPrintAfterSaveChange,
+                    selectedPrinter = activePrinter,
+                    connectionState = printerConnectionState,
+                    isTamil = isTamil,
+                    onChangePrinter = onChangePrinter,
+                    switchTag = "review_entry_print_switch",
+                    changePrinterTag = "review_entry_change_printer"
+                )
+            }
+        }
+
         item {
             Row(
                 modifier = Modifier
@@ -2579,7 +2630,11 @@ fun FullReviewAndSaveScreen(
                         Icon(Icons.Default.CheckCircle, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (isTamil) "உறுதிசெய்து சேமிக்கவும்" else "Confirm & Save",
+                            text = if (showPrinterSection && printAfterSave) {
+                                if (isTamil) "சேமி & அச்சிடு" else "Save & Print"
+                            } else {
+                                if (isTamil) "உறுதிசெய்து சேமிக்கவும்" else "Confirm & Save"
+                            },
                             fontWeight = FontWeight.Bold,
                             fontSize = if (responsive.isSmallPhone) 13.sp else 14.sp,
                             maxLines = 1

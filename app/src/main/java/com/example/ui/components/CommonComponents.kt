@@ -57,6 +57,7 @@ import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Person
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapHoriz
 import androidx.compose.material.icons.filled.Sync
@@ -370,17 +371,43 @@ fun PdfExportDialog(
     )
 }
 
+internal fun formatIndianIntegerDigits(digits: String): String {
+    if (digits.length <= 3) return digits
+    val lastThree = digits.takeLast(3)
+    val leading = digits.dropLast(3)
+    val groupedLeading = leading.reversed()
+        .chunked(2)
+        .joinToString(",")
+        .reversed()
+    return "$groupedLeading,$lastThree"
+}
+
+private fun formatIndianDecimal(value: java.math.BigDecimal, alwaysShowDecimals: Boolean): String {
+    val normalized = if (value.signum() == 0) java.math.BigDecimal.ZERO.setScale(2, java.math.RoundingMode.HALF_UP) else value
+    val isNegative = normalized.signum() < 0
+    val absVal = normalized.abs()
+    val plain = absVal.toPlainString()
+    val dotIdx = plain.indexOf('.')
+    val intPart = if (dotIdx >= 0) plain.substring(0, dotIdx) else plain
+    val fracPart = if (dotIdx >= 0) plain.substring(dotIdx + 1) else "00"
+    val groupedInt = formatIndianIntegerDigits(intPart)
+    val showDecimals = alwaysShowDecimals || absVal.stripTrailingZeros().scale() > 0
+    val body = if (showDecimals) "$groupedInt.${fracPart.padEnd(2, '0').take(2)}" else groupedInt
+    return if (isNegative) "-$body" else body
+}
+
 fun formatInr(amount: Double, currency: String = "₹"): String {
     val cents = java.math.BigDecimal.valueOf(amount.takeIf { it.isFinite() } ?: 0.0)
         .setScale(2, java.math.RoundingMode.HALF_UP)
-    if (cents.stripTrailingZeros().scale() > 0) return currency + String.format(Locale.US, "%,.2f", cents)
-    return currency + String.format(Locale.US, "%,.0f", cents)
+    val formatted = formatIndianDecimal(cents, alwaysShowDecimals = false)
+    return if (formatted.startsWith("-")) "-$currency${formatted.substring(1)}" else "$currency$formatted"
 }
 
 fun formatInrWithDecimals(amount: Double, currency: String = "₹"): String {
-    val value = if (amount.isFinite()) java.math.BigDecimal.valueOf(amount)
-        .setScale(2, java.math.RoundingMode.HALF_UP) else amount
-    return currency + String.format(Locale.US, "%,.2f", value)
+    val cents = java.math.BigDecimal.valueOf(amount.takeIf { it.isFinite() } ?: 0.0)
+        .setScale(2, java.math.RoundingMode.HALF_UP)
+    val formatted = formatIndianDecimal(cents, alwaysShowDecimals = true)
+    return if (formatted.startsWith("-")) "-$currency${formatted.substring(1)}" else "$currency$formatted"
 }
 
 fun formatDate(timeMillis: Long): String {
@@ -813,7 +840,8 @@ fun AppTopHeader(
     isDarkGreenStyle: Boolean = true,
     showNotificationBell: Boolean = false,
     notificationUnreadCount: Int = 0,
-    onNotificationBellClick: (() -> Unit)? = null
+    onNotificationBellClick: (() -> Unit)? = null,
+    onProfileClick: (() -> Unit)? = null
 ) {
     val isTamil = settings.language.equals("TA", ignoreCase = true)
     val responsive = com.example.ui.theme.rememberResponsiveDimensions()
@@ -1066,7 +1094,12 @@ fun AppTopHeader(
                     } else {
                         Box(
                             modifier = Modifier
-                                .size(if (responsive.isSmallPhone) 36.dp else 40.dp)
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .then(
+                                    if (onProfileClick != null) Modifier.clickable(onClick = onProfileClick)
+                                    else Modifier
+                                )
                                 .testTag("top_profile_icon"),
                             contentAlignment = Alignment.Center
                         ) {
@@ -1638,8 +1671,9 @@ fun MetricCard(
                 Text(
                     text = subtitle,
                     fontSize = if (responsive.isSmallPhone) 10.sp else 11.sp,
-                    color = contentColor.copy(alpha = 0.7f),
-                    maxLines = 1,
+                    lineHeight = if (responsive.isSmallPhone) 13.sp else 14.sp,
+                    color = contentColor.copy(alpha = 0.78f),
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -1938,6 +1972,7 @@ fun PdfOptionsDialog(
     onDownloadPdf: () -> Unit,
     onShareExcel: (() -> Unit)? = null,
     onDownloadExcel: (() -> Unit)? = null,
+    onThermalPrint: (() -> Unit)? = null,
     onDismiss: () -> Unit
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -2186,6 +2221,57 @@ fun PdfOptionsDialog(
                                 Spacer(modifier = Modifier.height(2.dp))
                                 Text(
                                     text = if (isTamil) "Downloads/Trac கோப்புறையில் சேமிக்க" else "Save .xlsx workbook to device Downloads",
+                                    fontSize = 11.5.sp,
+                                    color = TextMutedDark
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Option 5: Thermal Print Statement (complements PDF & Excel)
+                if (onThermalPrint != null) {
+                    Surface(
+                        onClick = {
+                            onDismiss()
+                            onThermalPrint()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        color = SageCardBg,
+                        border = androidx.compose.foundation.BorderStroke(1.dp, DeepSageGreen.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("btn_thermal_print_statement")
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Surface(
+                                shape = CircleShape,
+                                color = DeepSageGreen.copy(alpha = 0.14f),
+                                modifier = Modifier.size(38.dp)
+                            ) {
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Default.Print,
+                                        contentDescription = null,
+                                        tint = DeepSageGreen,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = if (isTamil) "தெர்மல் பிரிண்டர் அச்சு" else "Thermal Print Statement",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = TextPrimaryDark
+                                )
+                                Spacer(modifier = Modifier.height(2.dp))
+                                Text(
+                                    text = if (isTamil) "சுருக்கம் / விரிவான ரசீது முன்னோட்டம் & அச்சு" else "Preview & print compact or detailed thermal receipt",
                                     fontSize = 11.5.sp,
                                     color = TextMutedDark
                                 )

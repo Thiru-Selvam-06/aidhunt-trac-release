@@ -13,7 +13,8 @@ data class CashBalanceEdit(val id: String, val workspaceId: String, val revision
 
 data class CashBalanceState(val workspaceId: String = "", val enabled: Boolean = false,
     val totalAdjustmentPaise: Long = 0, val revision: Long = 0, val loaded: Boolean = false,
-    val confirmed: Boolean = false, val edits: List<CashBalanceEdit> = emptyList(), val error: String = "")
+    val confirmed: Boolean = false, val edits: List<CashBalanceEdit> = emptyList(), val error: String = "",
+    val servedFromCache: Boolean = false)
 
 object CashBalanceAdjustmentPolicy {
     fun requireContext(workspace: String, actor: String, activeWorkspace: String?, activeActor: String?, verified: Pair<String, String>?) {
@@ -44,20 +45,27 @@ class CashBalanceAdjustmentRepository(private val db: FirebaseFirestore, private
         var total: Long? = null; var revision: Long? = null
         var rows: List<CashBalanceEdit>? = null
         var currentConfirmed = false; var historyConfirmed = false
+        var currentHasPending = false; var historyHasPending = false
         var currentFailure: Exception? = null; var historyFailure: Exception? = null
         fun emit() {
             if (auth.currentUser?.uid != actorUid) return
             if (currentFailure != null || historyFailure != null) {
-                state = state.copy(confirmed = false, error = "Cash balance access or history requires verification. No correction can be saved.")
+                state = state.copy(confirmed = false, servedFromCache = false, error = "Cash balance access or history requires verification. No correction can be saved.")
                 trySend(state); return
             }
             val history = rows
             val complete = history != null && total != null && revision != null &&
                 history.size.toLong() == revision && history.sumOf { it.deltaPaise } == total &&
                 history.map { it.revision }.sorted() == (1L..(revision ?: 0L)).toList()
-            if (complete) state = state.copy(totalAdjustmentPaise = total!!, revision = revision!!,
-                edits = history!!, loaded = true, confirmed = currentConfirmed && historyConfirmed, error = "")
-            else state = state.copy(confirmed = false)
+            if (complete) {
+                val liveConfirmed = currentConfirmed && historyConfirmed
+                val cachedServerCommitted = !liveConfirmed && !currentHasPending && !historyHasPending
+                state = state.copy(totalAdjustmentPaise = total!!, revision = revision!!,
+                    edits = history!!, loaded = true, confirmed = liveConfirmed,
+                    servedFromCache = cachedServerCommitted, error = "")
+            } else {
+                state = state.copy(confirmed = false, servedFromCache = false)
+            }
             trySend(state)
         }
         fun failure(e: Exception) {
@@ -69,20 +77,20 @@ class CashBalanceAdjustmentRepository(private val db: FirebaseFirestore, private
         }
         val current = ws.collection("cashBalanceState").document("current")
             .addSnapshotListener(MetadataChanges.INCLUDE) { doc, error ->
-                if (error != null) { currentFailure = error; currentConfirmed = false; failure(error) }
-                else if (doc != null && doc.metadata.hasPendingWrites()) { currentConfirmed = false; emit() }
+                if (error != null) { currentFailure = error; currentConfirmed = false; currentHasPending = false; failure(error) }
+                else if (doc != null && doc.metadata.hasPendingWrites()) { currentConfirmed = false; currentHasPending = true; emit() }
                 else if (doc != null) {
                     // A cache miss is not proof that no adjustments exist on the server.
                     if (doc.exists() || !doc.metadata.isFromCache) {
                         total = doc.getLong("totalAdjustmentPaise") ?: 0L
                         revision = doc.getLong("revision") ?: 0L
-                        currentFailure = null; currentConfirmed = !doc.metadata.isFromCache; emit()
+                        currentFailure = null; currentHasPending = false; currentConfirmed = !doc.metadata.isFromCache; emit()
                     }
                 }
             }
         val history = ws.collection("cashBalanceAdjustments").addSnapshotListener(MetadataChanges.INCLUDE) { docs, error ->
-            if (error != null) { historyFailure = error; historyConfirmed = false; failure(error) }
-            else if (docs != null && docs.metadata.hasPendingWrites()) { historyConfirmed = false; emit() }
+            if (error != null) { historyFailure = error; historyConfirmed = false; historyHasPending = false; failure(error) }
+            else if (docs != null && docs.metadata.hasPendingWrites()) { historyConfirmed = false; historyHasPending = true; emit() }
             else if (docs != null) {
                 val parsed = runCatching { docs.documents.map { d ->
                     CashBalanceEdit(d.id, workspaceId, requireNotNull(d.getLong("revision")),
@@ -91,10 +99,10 @@ class CashBalanceAdjustmentRepository(private val db: FirebaseFirestore, private
                         requireNotNull(d.getString("actorUid")), d.getString("actorName").orEmpty(),
                         requireNotNull(d.getTimestamp("confirmedAt")).toDate().time)
                 } }
-                parsed.onSuccess { rows = it; historyFailure = null; historyConfirmed = !docs.metadata.isFromCache; emit() }
+                parsed.onSuccess { rows = it; historyFailure = null; historyHasPending = false; historyConfirmed = !docs.metadata.isFromCache; emit() }
                     .onFailure {
                         val error = IllegalStateException("Cash adjustment history requires verification", it)
-                        historyFailure = error; historyConfirmed = false; failure(error)
+                        historyFailure = error; historyConfirmed = false; historyHasPending = false; failure(error)
                     }
             }
         }

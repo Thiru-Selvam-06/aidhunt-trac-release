@@ -49,4 +49,31 @@ internal object OwnerActivityPolicy {
         if (validIdentity(uid) && validIdentity(workspaceId) && validEvent(eventId)) {
             OwnerActivityDestination(uid, workspaceId, eventId)
         } else null
+
+    /**
+     * Strict creator-only check for business notification visibility, FCM push registration,
+     * and visit alerts: requires an authenticated UID, active workspace matching [workspace],
+     * normalized [com.example.data.auth.RoleUtils.ROLE_OWNER], and [Workspace.ownerUid] == [uid].
+     */
+    fun isOriginalWorkspaceCreator(
+        uid: String?,
+        activeWorkspaceId: String?,
+        workspace: Workspace?,
+        currentUserRole: String?,
+        verifiedOriginalOwnerFallback: Boolean = false
+    ): Boolean {
+        val cleanUid = uid?.trim().orEmpty()
+        val cleanWs = activeWorkspaceId?.trim().orEmpty()
+        if (cleanUid.isBlank() || cleanWs.isBlank()) return false
+        if (com.example.data.auth.RoleUtils.normalizeRole(currentUserRole) != com.example.data.auth.RoleUtils.ROLE_OWNER) {
+            return false
+        }
+        val scopedWorkspace = workspace?.takeIf { it.workspaceId == cleanWs }
+        return if (scopedWorkspace != null) {
+            scopedWorkspace.ownerUid.trim().isNotBlank() &&
+                scopedWorkspace.ownerUid.trim() == cleanUid
+        } else {
+            verifiedOriginalOwnerFallback
+        }
+    }
 }

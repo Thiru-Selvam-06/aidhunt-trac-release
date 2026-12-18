@@ -2,11 +2,19 @@
   "screens": [
     "app/src/main/java/com/example/ui/screens/account/AccountScreen.kt",
     "app/src/main/java/com/example/ui/screens/account/DeletedUsersPage.kt",
+    "app/src/main/java/com/example/ui/screens/account/MyAccountProjection.kt",
+    "app/src/main/java/com/example/ui/screens/account/MyAccountScreen.kt",
     "app/src/main/java/com/example/ui/screens/auth/FirstAccountSetupDialog.kt",
     "app/src/main/java/com/example/ui/screens/auth/LoginScreen.kt",
     "app/src/main/java/com/example/ui/screens/auth/WorkspaceRecoveryScreen.kt",
     "app/src/main/java/com/example/ui/screens/entry/NewEntryScreen.kt",
     "app/src/main/java/com/example/ui/screens/home/HomeScreen.kt",
+    "app/src/main/java/com/example/ui/screens/printer/PrinterConfigurationScreen.kt",
+    "app/src/main/java/com/example/ui/screens/printer/PrinterConnectionScreen.kt",
+    "app/src/main/java/com/example/ui/screens/printer/PrinterDiscoveryScreen.kt",
+    "app/src/main/java/com/example/ui/screens/printer/PrinterSettingsScreen.kt",
+    "app/src/main/java/com/example/ui/screens/printer/ReceiptPreviewDialog.kt",
+    "app/src/main/java/com/example/ui/screens/printer/ThermalReceiptHost.kt",
     "app/src/main/java/com/example/ui/screens/report/BalanceSheetTab.kt",
     "app/src/main/java/com/example/ui/screens/report/BorrowDialog.kt",
     "app/src/main/java/com/example/ui/screens/report/BusinessOverviewScreen.kt",
@@ -57,9 +65,11 @@
     "app/src/test/java/com/example/ArchitectureIntegrationTest.kt",
     "app/src/test/java/com/example/ArchivedRecordAuthorizationTest.kt",
     "app/src/test/java/com/example/AtomicCashOperationEmulatorTest.kt",
+    "app/src/test/java/com/example/AuthConfigurationErrorMappingTest.kt",
     "app/src/test/java/com/example/AuthSessionRecoveryTest.kt",
     "app/src/test/java/com/example/BalanceDisplayPolicyTest.kt",
     "app/src/test/java/com/example/BalanceSheetProjectionUiTest.kt",
+    "app/src/test/java/com/example/BalanceSheetSimplificationAndWorkBilledTest.kt",
     "app/src/test/java/com/example/BasicCustomerDirectoryTest.kt",
     "app/src/test/java/com/example/BasicCustomerOperationPolicyTest.kt",
     "app/src/test/java/com/example/BasicCustomerRoomTest.kt",
@@ -71,6 +81,7 @@
     "app/src/test/java/com/example/BusinessPerformanceTest.kt",
     "app/src/test/java/com/example/CashBalanceAdjustmentTest.kt",
     "app/src/test/java/com/example/CashBalanceRegressionTest.kt",
+    "app/src/test/java/com/example/CashVerificationAndTerminologyAuditTest.kt",
     "app/src/test/java/com/example/ClientDeliveryRequirementsTest.kt",
     "app/src/test/java/com/example/CloudListenerHealthTest.kt",
     "app/src/test/java/com/example/CollectionFormRegressionTest.kt",
@@ -83,6 +94,7 @@
     "app/src/test/java/com/example/CompleteRegressionPipelineTest.kt",
     "app/src/test/java/com/example/CoreEnhancementTest.kt",
     "app/src/test/java/com/example/CustomerDeletionDialogTest.kt",
+    "app/src/test/java/com/example/CustomerExperienceAndNotificationVerificationTest.kt",
     "app/src/test/java/com/example/CustomerIdentityEditingTest.kt",
     "app/src/test/java/com/example/DurablePartnerLabelUiTest.kt",
     "app/src/test/java/com/example/EntryAcknowledgementDependenciesTest.kt",
@@ -101,9 +113,13 @@
     "app/src/test/java/com/example/ExpenseReportRedesignTest.kt",
     "app/src/test/java/com/example/ExpenseWorkspaceIsolationTest.kt",
     "app/src/test/java/com/example/ExtensionDetailsNavigationTest.kt",
+    "app/src/test/java/com/example/FinalAutomaticCashAndReportingVerificationTest.kt",
+    "app/src/test/java/com/example/FinalReleaseCandidateRegressionTest.kt",
     "app/src/test/java/com/example/FinalTargetedClientFixesTest.kt",
     "app/src/test/java/com/example/FinalTwoClientFixesTest.kt",
     "app/src/test/java/com/example/FinancialConsistencyAndSyncRepairTest.kt",
+    "app/src/test/java/com/example/FinancialImmutabilityAndBackupRecoveryTest.kt",
+    "app/src/test/java/com/example/FinancialInvariantsAndEdgeCasesTest.kt",
     "app/src/test/java/com/example/FinancialReconciliationTest.kt",
     "app/src/test/java/com/example/FirebaseLedgerDeletionTest.kt",
     "app/src/test/java/com/example/FirebaseOnlyDeletionEmulatorTest.kt",
@@ -115,8 +131,10 @@
     "app/src/test/java/com/example/InitialWorkspaceSettingsTest.kt",
     "app/src/test/java/com/example/LedgerConsistencyRegressionTest.kt",
     "app/src/test/java/com/example/LedgerReportUiRegressionTest.kt",
+    "app/src/test/java/com/example/LiveUiSyncAndGapAuditTest.kt",
     "app/src/test/java/com/example/LocalLedgerReferenceTest.kt",
     "app/src/test/java/com/example/LocalizationDataPreservationTest.kt",
+    "app/src/test/java/com/example/MasterFinancialAndAccountUpgradeTest.kt",
     "app/src/test/java/com/example/MemberDetailsNavigationTest.kt",
     "app/src/test/java/com/example/NewEntryExpenseAndTakingCategoriesTest.kt",
     "app/src/test/java/com/example/OfflineActionTimeTest.kt",
@@ -143,15 +161,21 @@
     "app/src/test/java/com/example/PhaseTwoPolicyTest.kt",
     "app/src/test/java/com/example/PhaseTwoReportUiTest.kt",
     "app/src/test/java/com/example/PhoneOnlySignupRoutingTest.kt",
+    "app/src/test/java/com/example/ProductionDataProtectionVerificationTest.kt",
     "app/src/test/java/com/example/PurgeReconciliationProtocolTest.kt",
     "app/src/test/java/com/example/RecordIdentityPolicyTest.kt",
     "app/src/test/java/com/example/ReplicaSyncOrderingTest.kt",
     "app/src/test/java/com/example/ReportingPhase2UiAndIntegrationTest.kt",
+    "app/src/test/java/com/example/ReportingPhase3PdfAcceptanceTest.kt",
+    "app/src/test/java/com/example/ReportingPhase4ExcelAcceptanceTest.kt",
     "app/src/test/java/com/example/ReportingProjectionEnginePhase1Test.kt",
+    "app/src/test/java/com/example/ReportingVisualAcceptanceCaptureTest.kt",
     "app/src/test/java/com/example/ResponsiveLayoutUiTest.kt",
     "app/src/test/java/com/example/RetainedOperationWarningTest.kt",
+    "app/src/test/java/com/example/RoomMigration24To25ProposalTest.kt",
     "app/src/test/java/com/example/RoomMigrationChainTest.kt",
     "app/src/test/java/com/example/RoomScopeTest.kt",
+    "app/src/test/java/com/example/SafeAndroidTextToolbarTest.kt",
     "app/src/test/java/com/example/ScreenshotFollowupRegressionTest.kt",
     "app/src/test/java/com/example/ServerActionTimeBarrierTest.kt",
     "app/src/test/java/com/example/Stage3AtomicOperationEmulatorTest.kt",
@@ -164,6 +188,8 @@
     "app/src/test/java/com/example/StandaloneExpenseWireTest.kt",
     "app/src/test/java/com/example/StartupAuthPresentationTest.kt",
     "app/src/test/java/com/example/TamilLocalizationUiTest.kt",
+    "app/src/test/java/com/example/ThermalPrinterPhase1Test.kt",
+    "app/src/test/java/com/example/ThermalPrinterPhases2To6Test.kt",
     "app/src/test/java/com/example/TractorCardAuthorizationTest.kt",
     "app/src/test/java/com/example/TrustedCommandRoutingTest.kt",
     "app/src/test/java/com/example/UnusedCustomerPolicyTest.kt",
@@ -228,6 +254,7 @@
     "security-tests/operator-customer-profiles.test.cjs",
     "security-tests/phase53-partner-deletion.test.cjs",
     "security-tests/phone-onboarding.test.cjs",
+    "security-tests/proposed-partner-advance-rules.test.cjs",
     "security-tests/purge-protocol.test.cjs",
     "security-tests/security-recovery.test.cjs",
     "security-tests/workspace-discovery.test.cjs"
@@ -244,6 +271,480 @@
     "deleteWorkspaceEntry"
   ],
   "dao_queries": [
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "observeExternalLoans",
+      "sql": "SELECT * FROM external_loans WHERE workspaceId = :workspaceId ORDER BY loanDateMillis DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getExternalLoansOnce",
+      "sql": "SELECT * FROM external_loans WHERE workspaceId = :workspaceId ORDER BY loanDateMillis DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getExternalLoanById",
+      "sql": "SELECT * FROM external_loans WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getUnsyncedExternalLoans",
+      "sql": "SELECT * FROM external_loans WHERE workspaceId = :workspaceId AND isSynced = 0",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "markExternalLoansSynced",
+      "sql": "UPDATE external_loans SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteExternalLoanById",
+      "sql": "DELETE FROM external_loans WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteSyncedExternalLoansNotIn",
+      "sql": "DELETE FROM external_loans WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteAllSyncedExternalLoans",
+      "sql": "DELETE FROM external_loans WHERE workspaceId = :workspaceId AND isSynced = 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "observeExternalLoanRepayments",
+      "sql": "SELECT * FROM external_loan_repayments WHERE workspaceId = :workspaceId ORDER BY repaidAt DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getExternalLoanRepaymentsOnce",
+      "sql": "SELECT * FROM external_loan_repayments WHERE workspaceId = :workspaceId ORDER BY repaidAt DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getExternalLoanRepaymentById",
+      "sql": "SELECT * FROM external_loan_repayments WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getUnsyncedExternalLoanRepayments",
+      "sql": "SELECT * FROM external_loan_repayments WHERE workspaceId = :workspaceId AND isSynced = 0",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "markExternalLoanRepaymentsSynced",
+      "sql": "UPDATE external_loan_repayments SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteExternalLoanRepaymentById",
+      "sql": "DELETE FROM external_loan_repayments WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteSyncedExternalLoanRepaymentsNotIn",
+      "sql": "DELETE FROM external_loan_repayments WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteAllSyncedExternalLoanRepayments",
+      "sql": "DELETE FROM external_loan_repayments WHERE workspaceId = :workspaceId AND isSynced = 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "observeBorrowingRequests",
+      "sql": "SELECT * FROM borrowing_requests WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getBorrowingRequestsOnce",
+      "sql": "SELECT * FROM borrowing_requests WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getBorrowingRequestById",
+      "sql": "SELECT * FROM borrowing_requests WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getUnsyncedBorrowingRequests",
+      "sql": "SELECT * FROM borrowing_requests WHERE workspaceId = :workspaceId AND isSynced = 0",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "markBorrowingRequestsSynced",
+      "sql": "UPDATE borrowing_requests SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteBorrowingRequestById",
+      "sql": "DELETE FROM borrowing_requests WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteSyncedBorrowingRequestsNotIn",
+      "sql": "DELETE FROM borrowing_requests WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteAllSyncedBorrowingRequests",
+      "sql": "DELETE FROM borrowing_requests WHERE workspaceId = :workspaceId AND isSynced = 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "observeSettlementObligations",
+      "sql": "SELECT * FROM settlement_obligations WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getSettlementObligationsOnce",
+      "sql": "SELECT * FROM settlement_obligations WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getSettlementObligationById",
+      "sql": "SELECT * FROM settlement_obligations WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getUnsyncedSettlementObligations",
+      "sql": "SELECT * FROM settlement_obligations WHERE workspaceId = :workspaceId AND isSynced = 0",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "markSettlementObligationsSynced",
+      "sql": "UPDATE settlement_obligations SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteSettlementObligationById",
+      "sql": "DELETE FROM settlement_obligations WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteSyncedSettlementObligationsNotIn",
+      "sql": "DELETE FROM settlement_obligations WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteAllSyncedSettlementObligations",
+      "sql": "DELETE FROM settlement_obligations WHERE workspaceId = :workspaceId AND isSynced = 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "observeSettlementRepayments",
+      "sql": "SELECT * FROM settlement_repayments WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getSettlementRepaymentsOnce",
+      "sql": "SELECT * FROM settlement_repayments WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getSettlementRepaymentById",
+      "sql": "SELECT * FROM settlement_repayments WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "getUnsyncedSettlementRepayments",
+      "sql": "SELECT * FROM settlement_repayments WHERE workspaceId = :workspaceId AND isSynced = 0",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "markSettlementRepaymentsSynced",
+      "sql": "UPDATE settlement_repayments SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteSettlementRepaymentById",
+      "sql": "DELETE FROM settlement_repayments WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteSyncedSettlementRepaymentsNotIn",
+      "sql": "DELETE FROM settlement_repayments WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
+      "method": "deleteAllSyncedSettlementRepayments",
+      "sql": "DELETE FROM settlement_repayments WHERE workspaceId = :workspaceId AND isSynced = 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/DeletedMemberDao.kt",
+      "method": "observe",
+      "sql": "SELECT * FROM deleted_members WHERE workspaceId = :wsId ORDER BY removedAt DESC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/DeletedMemberDao.kt",
+      "method": "get",
+      "sql": "SELECT * FROM deleted_members WHERE workspaceId = :wsId AND uid = :uid",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "observe",
+      "sql": "SELECT * FROM basic_customers WHERE workspaceId = :workspaceId ORDER BY name, id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "find",
+      "sql": "SELECT * FROM basic_customers WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "remove",
+      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "removeConfirmedAbsent",
+      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:retainedIds)",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "removeAllConfirmed",
+      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
+      "method": "unsyncedCount",
+      "sql": "SELECT COUNT(*) FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 0",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
+      "method": "observe",
+      "sql": "SELECT * FROM expense_categories WHERE workspaceId = :workspaceId ORDER BY nameKey",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
+      "method": "find",
+      "sql": "SELECT * FROM expense_categories WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
+      "method": "acknowledge",
+      "sql": "UPDATE expense_categories SET isSynced = 1 WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "observePending",
+      "sql": "SELECT * FROM pending_operations WHERE state = 'PENDING' ORDER BY sequence",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "getOperation",
+      "sql": "SELECT * FROM pending_operations WHERE operationId = :id LIMIT 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "requeueRejected",
+      "sql": "UPDATE pending_operations SET state = 'PENDING', failureReason = 'Manual retry after access check; previous: ' || failureReason WHERE operationId = :id AND state = 'REJECTED'",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "nextSequence",
+      "sql": "SELECT COALESCE(MAX(sequence), 0) + 1 FROM pending_operations",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "nextBatch",
+      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND state = 'PENDING' ORDER BY sequence LIMIT 20",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "pendingAfter",
+      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND state = 'PENDING' AND sequence > :after ORDER BY sequence LIMIT 20",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "unresolvedPredecessors",
+      "sql": "SELECT COUNT(*) FROM pending_operations WHERE workspaceId = :wsId AND entityType = :type AND entityId = :id AND sequence < :before AND state NOT IN ('INVALIDATED', 'ACKNOWLEDGED')",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "rejectedPredecessors",
+      "sql": "SELECT COUNT(*) FROM pending_operations WHERE workspaceId = :wsId AND entityType = :type AND entityId = :id AND sequence < :before AND state = 'REJECTED'",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "waiting",
+      "sql": "UPDATE pending_operations SET failureReason = :reason WHERE operationId = :id AND state = 'PENDING'",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "observe",
+      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId ORDER BY sequence",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "observeActor",
+      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND state != 'ACKNOWLEDGED' ORDER BY sequence",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "failed",
+      "sql": "UPDATE pending_operations SET attempts = attempts + 1, state = :state, failureReason = :reason WHERE operationId = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "acknowledge",
+      "sql": "UPDATE pending_operations SET state = 'ACKNOWLEDGED', failureReason = '' WHERE operationId = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "rejectedCount",
+      "sql": "SELECT COUNT(*) FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND state = 'REJECTED'",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "outstanding",
+      "sql": "SELECT COUNT(*) FROM pending_operations WHERE workspaceId = :wsId AND entityType = :type AND entityId = :entityId AND state NOT IN ('ACKNOWLEDGED', 'INVALIDATED')",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "outstandingOperations",
+      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND state NOT IN ('INVALIDATED', 'ACKNOWLEDGED') ORDER BY sequence",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "waitingRecovery",
+      "sql": "UPDATE pending_operations SET failureReason = :reason WHERE operationId = :id AND state = 'REJECTED'",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "lastAcknowledged",
+      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND entityType = :type AND entityId = :id AND state = 'ACKNOWLEDGED' AND sequence < :before ORDER BY sequence DESC LIMIT 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "supersedeReconciledRejections",
+      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = failureReason || '; Superseded by a fresh authorized action' WHERE workspaceId = :wsId AND actorUid = :uid AND entityType = :type AND entityId = :id AND state = 'REJECTED' AND failureReason LIKE 'Confirmed state restored; %' AND NOT EXISTS (SELECT 1 FROM pending_operations p WHERE p.workspaceId = :wsId AND p.entityType = :type AND p.entityId = :id AND p.state = 'PENDING')",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "supersedeExpenseDeleteAfterEntryDelete",
+      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = failureReason || '; Linked Expense deleted by confirmed Entry transaction' WHERE workspaceId = :wsId AND entityType = 'EXPENSE' AND entityId = :id AND mutationType = 'DELETE' AND state = 'REJECTED'",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "resolveAbsentExpenseDelete",
+      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = failureReason || '; Record confirmed absent in Cloud and Room' WHERE operationId = :operationId AND workspaceId = :wsId AND entityType = 'EXPENSE' AND mutationType = 'DELETE' AND state = 'REJECTED'",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "invalidateRejectedEntryDelete",
+      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = 'Deletion retried after reconciliation' WHERE workspaceId = :wsId AND actorUid = :uid AND entityType = 'JOB' AND entityId = :id AND mutationType = 'DELETE' AND state = 'REJECTED'",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "invalidateActor",
+      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = 'Member permanently deleted' WHERE workspaceId = :wsId AND actorUid = :uid",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
+      "method": "invalidateEntity",
+      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = 'Record permanently deleted' WHERE workspaceId = :wsId AND entityType = :type AND entityId = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
+      "method": "getById",
+      "sql": "SELECT * FROM app_notifications WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
+      "method": "getAllOnce",
+      "sql": "SELECT * FROM app_notifications WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id ASC",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
+      "method": "markRead",
+      "sql": "UPDATE app_notifications SET isRead = 1, readAt = :readAt WHERE workspaceId = :workspaceId AND id = :id",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
+    {
+      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
+      "method": "pruneReadBefore",
+      "sql": "DELETE FROM app_notifications WHERE workspaceId = :workspaceId AND isRead = 1 AND createdAt < :cutoffMillis",
+      "status": "NOT VERIFIED: map each DAO query to executed assertions"
+    },
     {
       "source": "app/src/main/java/com/example/data/dao/Daos.kt",
       "method": "getPartnersForWorkspace",
@@ -1155,483 +1656,20 @@
       "method": "deleteAllForWorkspace",
       "sql": "DELETE FROM work_type_extensions WHERE workspaceId = :workspaceId",
       "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/DeletedMemberDao.kt",
-      "method": "observe",
-      "sql": "SELECT * FROM deleted_members WHERE workspaceId = :wsId ORDER BY removedAt DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/DeletedMemberDao.kt",
-      "method": "get",
-      "sql": "SELECT * FROM deleted_members WHERE workspaceId = :wsId AND uid = :uid",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
-      "method": "getById",
-      "sql": "SELECT * FROM app_notifications WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
-      "method": "getAllOnce",
-      "sql": "SELECT * FROM app_notifications WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id ASC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
-      "method": "markRead",
-      "sql": "UPDATE app_notifications SET isRead = 1, readAt = :readAt WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/AppNotificationDao.kt",
-      "method": "pruneReadBefore",
-      "sql": "DELETE FROM app_notifications WHERE workspaceId = :workspaceId AND isRead = 1 AND createdAt < :cutoffMillis",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "observe",
-      "sql": "SELECT * FROM basic_customers WHERE workspaceId = :workspaceId ORDER BY name, id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "find",
-      "sql": "SELECT * FROM basic_customers WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "remove",
-      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "removeConfirmedAbsent",
-      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:retainedIds)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "removeAllConfirmed",
-      "sql": "DELETE FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/BasicCustomerDao.kt",
-      "method": "unsyncedCount",
-      "sql": "SELECT COUNT(*) FROM basic_customers WHERE workspaceId = :workspaceId AND isSynced = 0",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "observePending",
-      "sql": "SELECT * FROM pending_operations WHERE state = 'PENDING' ORDER BY sequence",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "getOperation",
-      "sql": "SELECT * FROM pending_operations WHERE operationId = :id LIMIT 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "requeueRejected",
-      "sql": "UPDATE pending_operations SET state = 'PENDING', failureReason = 'Manual retry after access check; previous: ' || failureReason WHERE operationId = :id AND state = 'REJECTED'",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "nextSequence",
-      "sql": "SELECT COALESCE(MAX(sequence), 0) + 1 FROM pending_operations",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "nextBatch",
-      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND state = 'PENDING' ORDER BY sequence LIMIT 20",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "pendingAfter",
-      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND state = 'PENDING' AND sequence > :after ORDER BY sequence LIMIT 20",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "unresolvedPredecessors",
-      "sql": "SELECT COUNT(*) FROM pending_operations WHERE workspaceId = :wsId AND entityType = :type AND entityId = :id AND sequence < :before AND state NOT IN ('INVALIDATED', 'ACKNOWLEDGED')",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "rejectedPredecessors",
-      "sql": "SELECT COUNT(*) FROM pending_operations WHERE workspaceId = :wsId AND entityType = :type AND entityId = :id AND sequence < :before AND state = 'REJECTED'",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "waiting",
-      "sql": "UPDATE pending_operations SET failureReason = :reason WHERE operationId = :id AND state = 'PENDING'",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "observe",
-      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId ORDER BY sequence",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "observeActor",
-      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND state != 'ACKNOWLEDGED' ORDER BY sequence",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "failed",
-      "sql": "UPDATE pending_operations SET attempts = attempts + 1, state = :state, failureReason = :reason WHERE operationId = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "acknowledge",
-      "sql": "UPDATE pending_operations SET state = 'ACKNOWLEDGED', failureReason = '' WHERE operationId = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "rejectedCount",
-      "sql": "SELECT COUNT(*) FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND state = 'REJECTED'",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "outstanding",
-      "sql": "SELECT COUNT(*) FROM pending_operations WHERE workspaceId = :wsId AND entityType = :type AND entityId = :entityId AND state NOT IN ('ACKNOWLEDGED', 'INVALIDATED')",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "outstandingOperations",
-      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND state NOT IN ('INVALIDATED', 'ACKNOWLEDGED') ORDER BY sequence",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "waitingRecovery",
-      "sql": "UPDATE pending_operations SET failureReason = :reason WHERE operationId = :id AND state = 'REJECTED'",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "lastAcknowledged",
-      "sql": "SELECT * FROM pending_operations WHERE workspaceId = :wsId AND actorUid = :uid AND entityType = :type AND entityId = :id AND state = 'ACKNOWLEDGED' AND sequence < :before ORDER BY sequence DESC LIMIT 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "supersedeReconciledRejections",
-      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = failureReason || '; Superseded by a fresh authorized action' WHERE workspaceId = :wsId AND actorUid = :uid AND entityType = :type AND entityId = :id AND state = 'REJECTED' AND failureReason LIKE 'Confirmed state restored; %' AND NOT EXISTS (SELECT 1 FROM pending_operations p WHERE p.workspaceId = :wsId AND p.entityType = :type AND p.entityId = :id AND p.state = 'PENDING')",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "supersedeExpenseDeleteAfterEntryDelete",
-      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = failureReason || '; Linked Expense deleted by confirmed Entry transaction' WHERE workspaceId = :wsId AND entityType = 'EXPENSE' AND entityId = :id AND mutationType = 'DELETE' AND state = 'REJECTED'",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "resolveAbsentExpenseDelete",
-      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = failureReason || '; Record confirmed absent in Cloud and Room' WHERE operationId = :operationId AND workspaceId = :wsId AND entityType = 'EXPENSE' AND mutationType = 'DELETE' AND state = 'REJECTED'",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "invalidateRejectedEntryDelete",
-      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = 'Deletion retried after reconciliation' WHERE workspaceId = :wsId AND actorUid = :uid AND entityType = 'JOB' AND entityId = :id AND mutationType = 'DELETE' AND state = 'REJECTED'",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "invalidateActor",
-      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = 'Member permanently deleted' WHERE workspaceId = :wsId AND actorUid = :uid",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/PendingOperationDao.kt",
-      "method": "invalidateEntity",
-      "sql": "UPDATE pending_operations SET state = 'INVALIDATED', failureReason = 'Record permanently deleted' WHERE workspaceId = :wsId AND entityType = :type AND entityId = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
-      "method": "observe",
-      "sql": "SELECT * FROM expense_categories WHERE workspaceId = :workspaceId ORDER BY nameKey",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
-      "method": "find",
-      "sql": "SELECT * FROM expense_categories WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/ExpenseCategoryDao.kt",
-      "method": "acknowledge",
-      "sql": "UPDATE expense_categories SET isSynced = 1 WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "observeExternalLoans",
-      "sql": "SELECT * FROM external_loans WHERE workspaceId = :workspaceId ORDER BY loanDateMillis DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getExternalLoansOnce",
-      "sql": "SELECT * FROM external_loans WHERE workspaceId = :workspaceId ORDER BY loanDateMillis DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getExternalLoanById",
-      "sql": "SELECT * FROM external_loans WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getUnsyncedExternalLoans",
-      "sql": "SELECT * FROM external_loans WHERE workspaceId = :workspaceId AND isSynced = 0",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "markExternalLoansSynced",
-      "sql": "UPDATE external_loans SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteExternalLoanById",
-      "sql": "DELETE FROM external_loans WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteSyncedExternalLoansNotIn",
-      "sql": "DELETE FROM external_loans WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteAllSyncedExternalLoans",
-      "sql": "DELETE FROM external_loans WHERE workspaceId = :workspaceId AND isSynced = 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "observeExternalLoanRepayments",
-      "sql": "SELECT * FROM external_loan_repayments WHERE workspaceId = :workspaceId ORDER BY repaidAt DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getExternalLoanRepaymentsOnce",
-      "sql": "SELECT * FROM external_loan_repayments WHERE workspaceId = :workspaceId ORDER BY repaidAt DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getExternalLoanRepaymentById",
-      "sql": "SELECT * FROM external_loan_repayments WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getUnsyncedExternalLoanRepayments",
-      "sql": "SELECT * FROM external_loan_repayments WHERE workspaceId = :workspaceId AND isSynced = 0",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "markExternalLoanRepaymentsSynced",
-      "sql": "UPDATE external_loan_repayments SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteExternalLoanRepaymentById",
-      "sql": "DELETE FROM external_loan_repayments WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteSyncedExternalLoanRepaymentsNotIn",
-      "sql": "DELETE FROM external_loan_repayments WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteAllSyncedExternalLoanRepayments",
-      "sql": "DELETE FROM external_loan_repayments WHERE workspaceId = :workspaceId AND isSynced = 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "observeBorrowingRequests",
-      "sql": "SELECT * FROM borrowing_requests WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getBorrowingRequestsOnce",
-      "sql": "SELECT * FROM borrowing_requests WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getBorrowingRequestById",
-      "sql": "SELECT * FROM borrowing_requests WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getUnsyncedBorrowingRequests",
-      "sql": "SELECT * FROM borrowing_requests WHERE workspaceId = :workspaceId AND isSynced = 0",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "markBorrowingRequestsSynced",
-      "sql": "UPDATE borrowing_requests SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteBorrowingRequestById",
-      "sql": "DELETE FROM borrowing_requests WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteSyncedBorrowingRequestsNotIn",
-      "sql": "DELETE FROM borrowing_requests WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteAllSyncedBorrowingRequests",
-      "sql": "DELETE FROM borrowing_requests WHERE workspaceId = :workspaceId AND isSynced = 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "observeSettlementObligations",
-      "sql": "SELECT * FROM settlement_obligations WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getSettlementObligationsOnce",
-      "sql": "SELECT * FROM settlement_obligations WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getSettlementObligationById",
-      "sql": "SELECT * FROM settlement_obligations WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getUnsyncedSettlementObligations",
-      "sql": "SELECT * FROM settlement_obligations WHERE workspaceId = :workspaceId AND isSynced = 0",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "markSettlementObligationsSynced",
-      "sql": "UPDATE settlement_obligations SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteSettlementObligationById",
-      "sql": "DELETE FROM settlement_obligations WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteSyncedSettlementObligationsNotIn",
-      "sql": "DELETE FROM settlement_obligations WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteAllSyncedSettlementObligations",
-      "sql": "DELETE FROM settlement_obligations WHERE workspaceId = :workspaceId AND isSynced = 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "observeSettlementRepayments",
-      "sql": "SELECT * FROM settlement_repayments WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getSettlementRepaymentsOnce",
-      "sql": "SELECT * FROM settlement_repayments WHERE workspaceId = :workspaceId ORDER BY createdAt DESC, id DESC",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getSettlementRepaymentById",
-      "sql": "SELECT * FROM settlement_repayments WHERE workspaceId = :workspaceId AND id = :id LIMIT 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "getUnsyncedSettlementRepayments",
-      "sql": "SELECT * FROM settlement_repayments WHERE workspaceId = :workspaceId AND isSynced = 0",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "markSettlementRepaymentsSynced",
-      "sql": "UPDATE settlement_repayments SET isSynced = 1 WHERE workspaceId = :workspaceId AND id IN (:ids)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteSettlementRepaymentById",
-      "sql": "DELETE FROM settlement_repayments WHERE workspaceId = :workspaceId AND id = :id",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteSyncedSettlementRepaymentsNotIn",
-      "sql": "DELETE FROM settlement_repayments WHERE workspaceId = :workspaceId AND isSynced = 1 AND id NOT IN (:validIds)",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
-    },
-    {
-      "source": "app/src/main/java/com/example/data/dao/Stage3Dao.kt",
-      "method": "deleteAllSyncedSettlementRepayments",
-      "sql": "DELETE FROM settlement_repayments WHERE workspaceId = :workspaceId AND isSynced = 1",
-      "status": "NOT VERIFIED: map each DAO query to executed assertions"
     }
   ],
   "repository_methods": {
+    "AuthRepository.kt": [
+      "startListening",
+      "signInWithGoogle",
+      "signInWithEmail",
+      "signUpWithEmail",
+      "sendPhoneOtp",
+      "verifyPhoneOtp",
+      "signOut",
+      "setAuthenticatedProfile",
+      "getInstance"
+    ],
     "WorkspaceRepository.kt": [
       "enforceEntryIdentity",
       "effectiveEntryStartTimeForEdit",
@@ -1780,17 +1818,6 @@
       "check"
     ],
     "SyncResult.kt": [],
-    "AuthRepository.kt": [
-      "startListening",
-      "signInWithGoogle",
-      "signInWithEmail",
-      "signUpWithEmail",
-      "sendPhoneOtp",
-      "verifyPhoneOtp",
-      "signOut",
-      "setAuthenticatedProfile",
-      "getInstance"
-    ],
     "WorkspaceRequestOutcome.kt": []
   }
 }

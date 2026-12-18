@@ -1239,8 +1239,9 @@ fun ExpenseReportListScreen(
                 }
             }
 
-            // 6. Expense Entries Section Header
+            // 6. Expense Entries Section Header + Immediately Discoverable PDF / Excel Export
             item {
+                var showExpensesPdfDialog by remember { mutableStateOf(false) }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1248,43 +1249,142 @@ fun ExpenseReportListScreen(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.FormatListBulleted,
                             contentDescription = null,
                             tint = Color(0xFF15803D),
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
-                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (isTamil) "செலவுப் பதிவுகள்" else "Expense Entries",
-                            fontSize = 16.5.sp,
+                            fontSize = 15.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0F172A)
+                            color = Color(0xFF0F172A),
+                            maxLines = 1
                         )
                     }
 
-                    Button(
-                        onClick = onOpenAddExpense,
-                        shape = RoundedCornerShape(10.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF072D18)),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 7.dp),
-                        modifier = Modifier.testTag("btn_add_expense_top")
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isTamil) "செலவு சேர்க்க" else "Add Expense",
-                            color = Color.White,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
-                        )
+                        OutlinedButton(
+                            onClick = { showExpensesPdfDialog = true },
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                            colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                            contentPadding = PaddingValues(horizontal = 9.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("btn_export_expenses_pdf")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ReceiptLong,
+                                contentDescription = "Export PDF or Excel",
+                                tint = Color(0xFFDC2626),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text(
+                                text = "PDF / Excel",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF0F172A),
+                                maxLines = 1
+                            )
+                        }
+
+                        Button(
+                            onClick = onOpenAddExpense,
+                            shape = RoundedCornerShape(10.dp),
+                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF072D18)),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier.testTag("btn_add_expense_top")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Add,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (isTamil) "சேர்க்க" else "Add",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                maxLines = 1
+                            )
+                        }
                     }
+                }
+
+                if (showExpensesPdfDialog) {
+                    val filterDesc = remember(
+                        dateFilter,
+                        selectedOperatorFilter,
+                        selectedTractorFilter,
+                        selectedTypeFilter,
+                        selectedFundingFilter,
+                        isTamil
+                    ) {
+                        listOf(
+                            dateFilter.selectionLabel(isTamil),
+                            "Operator: $selectedOperatorFilter",
+                            "Tractor: $selectedTractorFilter",
+                            "Type: $selectedTypeFilter",
+                            "Funding: $selectedFundingFilter"
+                        ).joinToString(" • ")
+                    }
+                    fun buildExpensesPdf() = PdfGeneratorHelper.generateExpensesReportPdf(
+                        context = context,
+                        settings = settings,
+                        expenses = filteredExpenses,
+                        filterDescription = filterDesc,
+                        expensesSnapshot = expensesSnapshot
+                    )
+                    fun buildExpensesExcel() = com.example.excel.ExcelGeneratorHelper.generateExpensesReportExcel(
+                        context = context,
+                        settings = settings,
+                        expenses = filteredExpenses,
+                        filterDescription = filterDesc,
+                        expensesSnapshot = expensesSnapshot
+                    )
+                    com.example.ui.components.PdfOptionsDialog(
+                        title = if (isTamil) "செலவு அறிக்கை (PDF / Excel)" else "Expenses Report (PDF / Excel)",
+                        subtitle = if (isTamil) "செலவு அறிக்கையை PDF அல்லது Excel (.xlsx) ஆக பகிரவும் / சேமிக்கவும்" else "Share or download expenses report as PDF or Excel (.xlsx)",
+                        isTamil = isTamil,
+                        onSharePdf = {
+                            buildExpensesPdf()?.let {
+                                PdfGeneratorHelper.sharePdf(context, it, "Expenses Report - ${settings.businessName}")
+                            }
+                            showExpensesPdfDialog = false
+                        },
+                        onDownloadPdf = {
+                            buildExpensesPdf()?.let {
+                                val displayName = "Expenses_Report_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                                PdfGeneratorHelper.downloadPdfToDownloads(context, it, displayName, isTamil)
+                            }
+                            showExpensesPdfDialog = false
+                        },
+                        onShareExcel = {
+                            buildExpensesExcel()?.let {
+                                com.example.excel.ExcelGeneratorHelper.shareExcel(context, it, "Expenses Report (.xlsx) - ${settings.businessName}")
+                            }
+                            showExpensesPdfDialog = false
+                        },
+                        onDownloadExcel = {
+                            buildExpensesExcel()?.let {
+                                val displayName = "Expenses_Report_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
+                                com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
+                            }
+                            showExpensesPdfDialog = false
+                        },
+                        onDismiss = { showExpensesPdfDialog = false }
+                    )
                 }
             }
         // Expense List Items or Empty State
@@ -1360,102 +1460,7 @@ fun ExpenseReportListScreen(
                 )
             }
         }
-        // Footer Summary: Lowest Expense & Highest Expense + Export PDF
-        item {
-            var showExpensesPdfDialog by remember { mutableStateOf(false) }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End
-            ) {
-                OutlinedButton(
-                    onClick = { showExpensesPdfDialog = true },
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-                    colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("btn_export_expenses_pdf")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.ReceiptLong,
-                        contentDescription = "PDF",
-                        tint = Color(0xFFDC2626),
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = if (isTamil) "செலவு அறிக்கை PDF" else "Export Expenses PDF",
-                        fontSize = 12.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0F172A)
-                    )
-                }
-            }
-
-            if (showExpensesPdfDialog) {
-                val filterDesc = remember(
-                    dateFilter,
-                    selectedOperatorFilter,
-                    selectedTractorFilter,
-                    selectedTypeFilter,
-                    selectedFundingFilter,
-                    isTamil
-                ) {
-                    listOf(
-                        dateFilter.selectionLabel(isTamil),
-                        "Operator: $selectedOperatorFilter",
-                        "Tractor: $selectedTractorFilter",
-                        "Type: $selectedTypeFilter",
-                        "Funding: $selectedFundingFilter"
-                    ).joinToString(" • ")
-                }
-                fun buildExpensesPdf() = PdfGeneratorHelper.generateExpensesReportPdf(
-                    context = context,
-                    settings = settings,
-                    expenses = filteredExpenses,
-                    filterDescription = filterDesc,
-                    expensesSnapshot = expensesSnapshot
-                )
-                fun buildExpensesExcel() = com.example.excel.ExcelGeneratorHelper.generateExpensesReportExcel(
-                    context = context,
-                    settings = settings,
-                    expenses = filteredExpenses,
-                    filterDescription = filterDesc,
-                    expensesSnapshot = expensesSnapshot
-                )
-                com.example.ui.components.PdfOptionsDialog(
-                    title = if (isTamil) "செலவு அறிக்கை (PDF / Excel)" else "Expenses Report (PDF / Excel)",
-                    subtitle = if (isTamil) "செலவு அறிக்கையை PDF அல்லது Excel (.xlsx) ஆக பகிரவும் / சேமிக்கவும்" else "Share or download expenses report as PDF or Excel (.xlsx)",
-                    isTamil = isTamil,
-                    onSharePdf = {
-                        buildExpensesPdf()?.let {
-                            PdfGeneratorHelper.sharePdf(context, it, "Expenses Report - ${settings.businessName}")
-                        }
-                        showExpensesPdfDialog = false
-                    },
-                    onDownloadPdf = {
-                        buildExpensesPdf()?.let {
-                            val displayName = "Expenses_Report_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
-                            PdfGeneratorHelper.downloadPdfToDownloads(context, it, displayName, isTamil)
-                        }
-                        showExpensesPdfDialog = false
-                    },
-                    onShareExcel = {
-                        buildExpensesExcel()?.let {
-                            com.example.excel.ExcelGeneratorHelper.shareExcel(context, it, "Expenses Report (.xlsx) - ${settings.businessName}")
-                        }
-                        showExpensesPdfDialog = false
-                    },
-                    onDownloadExcel = {
-                        buildExpensesExcel()?.let {
-                            val displayName = "Expenses_Report_${settings.businessName.ifBlank { "Business" }}_${System.currentTimeMillis()}"
-                            com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
-                        }
-                        showExpensesPdfDialog = false
-                    },
-                    onDismiss = { showExpensesPdfDialog = false }
-                )
-            }
-        }
+        // Footer Summary: Lowest Expense & Highest Expense
         if (filteredExpenses.isNotEmpty()) {
             item {
                 Card(

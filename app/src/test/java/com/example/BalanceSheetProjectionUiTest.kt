@@ -30,7 +30,7 @@ class BalanceSheetProjectionUiTest {
         val tamil = mutableStateOf(false)
         val job = JobEntryEntity(id = 1, workspaceId = "w", customerName = "Legacy field", operatorName = "Partner",
             tractorLabel = "T", workType = "Rotavator", startTimeMillis = date, endTimeMillis = date + 3600000,
-            durationMinutes = 60, totalAmount = 625.25, amountReceived = 625.25, pendingAmount = 0.0, addedByPartner = "Partner")
+            durationMinutes = 60, totalAmount = 625.25, amountReceived = 625.25, pendingAmount = 0.0, addedByPartner = "Partner", isSynced = true)
         val payment = PaymentEntity(id = 2, workspaceId = "w", amount = 1000.0, collectedAt = date, isSynced = false)
         compose.setContent { MyApplicationTheme {
             BalanceSheetTab(AppSettingsEntity(workspaceId = "w", language = if (tamil.value) "TA" else "EN"),
@@ -38,11 +38,14 @@ class BalanceSheetProjectionUiTest {
         } }
         val screen = compose.onNodeWithTag("screen_balance_sheet")
         compose.onNodeWithTag("tab_mode_YEARLY").performClick()
-        compose.onNodeWithText(formatInr(1625.25)).assertExists()
+        // Unsynced PaymentEntity(1000.0) is excluded from confirmed report totals; confirmed legacy receipt 625.25 is shown
+        compose.onAllNodesWithText(formatInr(625.25)).onFirst().assertExists()
+        compose.onNodeWithTag("balance_confirmed_pending_excluded")
+            .assertTextContains("1 pending or rejected operations excluded from saved report totals.")
         screen.performScrollToNode(hasText("Historical receipts — date unverified:", substring = true))
         compose.onNodeWithText("Historical receipts — date unverified: " + formatInr(625.25)).assertExists()
         screen.performScrollToNode(hasTestTag("balance_sync_notice"))
-        compose.onNodeWithTag("balance_sync_notice").assertTextContains("This report includes local changes awaiting sync.")
+        compose.onNodeWithTag("balance_sync_notice").assertTextContains("Some recent records have not synced yet.")
         compose.runOnIdle { tamil.value = true }
         screen.performScrollToNode(hasText("பழைய வசூல்கள்", substring = true))
         compose.onNodeWithText("பழைய வசூல்கள்", substring = true).assertExists()

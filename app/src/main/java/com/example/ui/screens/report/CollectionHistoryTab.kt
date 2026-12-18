@@ -47,6 +47,7 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
@@ -102,7 +103,9 @@ fun CollectionHistoryTab(
     currentUid: String = "",
     ownerName: String = "",
     onDeleteCollection: ((Long) -> Unit)? = null,
-    pendingActions: List<com.example.data.entity.PendingOperationEntity> = emptyList()
+    pendingActions: List<com.example.data.entity.PendingOperationEntity> = emptyList(),
+    onReprintCollection: ((PaymentEntity) -> Unit)? = null,
+    initialViewMode: CollectionViewMode = CollectionViewMode.BY_JOB
 ) {
     val isTamil = settings.language.equals("TA", ignoreCase = true)
     val context = LocalContext.current
@@ -194,6 +197,7 @@ fun CollectionHistoryTab(
 
     var selectedMethodFilter by remember { mutableStateOf("All") }
     var selectedStatusFilter by remember(settings.workspaceId) { mutableStateOf("ACTIVE") }
+    var viewMode by rememberSaveable(settings.workspaceId, initialViewMode) { mutableStateOf(initialViewMode) }
     var sortOrder by remember(settings.workspaceId) { mutableStateOf(CollectionSort.NEWEST) }
     var sortMenuOpen by remember { mutableStateOf(false) }
     val dateBounds = dateFilter.bounds(System.currentTimeMillis())
@@ -203,10 +207,16 @@ fun CollectionHistoryTab(
     var collectorDropdownExpanded by remember { mutableStateOf(false) }
     var tractorDropdownExpanded by remember { mutableStateOf(false) }
 
-    val uniqueCollectors = remember(displayPayments) {
+    val fallbackCollectorRole = com.example.ui.util.resolveWorkspaceDisplayRole(
+        role = com.example.data.auth.RoleUtils.ROLE_OWNER,
+        workspaceId = settings.workspaceId,
+        members = workspaceMembers,
+        isTamil = false
+    )
+    val uniqueCollectors = remember(displayPayments, fallbackCollectorRole) {
         displayPayments.map {
-            val key = if (it.collectorUid.isNotBlank()) it.collectorUid else it.collectorName.ifBlank { "Owner" }
-            key to it.collectorName.ifBlank { "Owner" }
+            val key = if (it.collectorUid.isNotBlank()) it.collectorUid else it.collectorName.ifBlank { fallbackCollectorRole }
+            key to it.collectorName.ifBlank { fallbackCollectorRole }
         }.distinctBy { it.first }
     }
 
@@ -258,6 +268,12 @@ fun CollectionHistoryTab(
     val matchingTotal = filteredPayments.sumOf { it.amount }
     val filteredGroups = filteredPayments.groupBy { it.groupKey }
     val visibleJobHistory = sortCollectionHistory(jobHistory, filteredGroups, sortOrder)
+    val paymentById = remember(effectivePayments) { effectivePayments.associateBy { it.id } }
+    val filteredUniquePaymentIds = remember(filteredPayments) { filteredPayments.map { it.id }.toSet() }
+    val visibleCustomerHistory = remember(settings.workspaceId, effectivePayments, filteredUniquePaymentIds, confirmedJobsForSource, sortOrder) {
+        val matchingEntities = effectivePayments.filter { it.id in filteredUniquePaymentIds }
+        collectionCustomerHistory(settings.workspaceId, matchingEntities, confirmedJobsForSource, sortOrder)
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().testTag("collection_history_list"),
@@ -319,8 +335,31 @@ fun CollectionHistoryTab(
                     }
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.End
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            CollectionViewMode.entries.forEach { mode ->
+                                FilterChip(
+                                    selected = viewMode == mode,
+                                    onClick = { viewMode = mode },
+                                    label = {
+                                        Text(
+                                            text = mode.label(isTamil),
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = Color(0xFF072D18),
+                                        selectedLabelColor = Color.White
+                                    ),
+                                    modifier = Modifier.testTag(
+                                        if (mode == CollectionViewMode.BY_CUSTOMER) "collection_mode_by_customer" else "collection_mode_by_job"
+                                    )
+                                )
+                            }
+                        }
                         androidx.compose.material3.OutlinedButton(
                             onClick = { showCollectionPdfDialog = true },
                             shape = RoundedCornerShape(8.dp),
@@ -330,10 +369,11 @@ fun CollectionHistoryTab(
                             modifier = Modifier.testTag("btn_export_collection_pdf")
                         ) {
                             Text(
-                                text = if (isTamil) "PDF ஏற்றுமதி" else "Export PDF",
+                                text = if (isTamil) "PDF / Excel" else "PDF / Excel",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = ForestGreenHeader
+                                color = ForestGreenHeader,
+                                maxLines = 1
                             )
                         }
                     }
@@ -811,10 +851,44 @@ fun CollectionHistoryTab(
                     }
                 }
             }
+        } else if (viewMode == CollectionViewMode.BY_CUSTOMER) {
+            items(visibleCustomerHistory, key = { it.key }) { custGroup ->
+                val displayByPaymentId = remember(filteredPayments) { filteredPayments.associateBy { it.id } }
+                CollectionCustomerCard(
+                    group = custGroup,
+                    displayByPaymentId = displayByPaymentId,
+                    settings = settings,
+                    workspaceMembers = workspaceMembers,
+                    partners = partners,
+                    ownerName = ownerName,
+                    isTamil = isTamil,
+                    isOwner = isOwner,
+                    onDeleteCollection = onDeleteCollection,
+                    onReprintPayment = onReprintCollection?.let { cb ->
+                        { displayModel ->
+                            paymentById[displayModel.id]?.let(cb)
+                        }
+                    }
+                )
+            }
         } else {
             items(visibleJobHistory, key = { it.key }) { group ->
-                CollectionJobCard(group, filteredGroups.getValue(group.key), settings,
-                    workspaceMembers, partners, ownerName, isTamil, isOwner, onDeleteCollection)
+                CollectionJobCard(
+                    group = group,
+                    events = filteredGroups.getValue(group.key),
+                    settings = settings,
+                    workspaceMembers = workspaceMembers,
+                    partners = partners,
+                    ownerName = ownerName,
+                    isTamil = isTamil,
+                    isOwner = isOwner,
+                    onDeleteCollection = onDeleteCollection,
+                    onReprintPayment = onReprintCollection?.let { cb ->
+                        { displayModel ->
+                            paymentById[displayModel.id]?.let(cb)
+                        }
+                    }
+                )
             }
         }
     }
@@ -887,7 +961,8 @@ private fun CollectionHistoryCard(
     ownerName: String,
     isTamil: Boolean,
     isOwner: Boolean = false,
-    onDeleteCollection: ((Long) -> Unit)? = null
+    onDeleteCollection: ((Long) -> Unit)? = null,
+    onReprintPayment: ((PaymentDisplayModel) -> Unit)? = null
 ) {
     var showDeleteDialog by remember { mutableStateOf(false) }
     var showDetails by remember(payment.id) { mutableStateOf(false) }
@@ -914,7 +989,22 @@ private fun CollectionHistoryCard(
                     if (payment.notes.isNotBlank()) Text("${if (isTamil) "குறிப்பு" else "Note"}: ${payment.notes}")
                 }
             },
-            confirmButton = { TextButton(onClick = { showDetails = false }) { Text(if (isTamil) "மூடு" else "Close") } },
+            confirmButton = {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (onReprintPayment != null && payment.status == "ACTIVE") {
+                        TextButton(
+                            onClick = {
+                                showDetails = false
+                                onReprintPayment(payment)
+                            },
+                            modifier = Modifier.testTag("btn_detail_reprint_collection_${payment.id}")
+                        ) {
+                            Text(if (isTamil) "மறுஅச்சு" else "Reprint Receipt", color = DeepSageGreen, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                    TextButton(onClick = { showDetails = false }) { Text(if (isTamil) "மூடு" else "Close") }
+                }
+            },
             containerColor = Color.White
         )
     }
@@ -978,13 +1068,18 @@ private fun CollectionHistoryCard(
             containerColor = Color.White
         )
     }
-    val dateTimeStr = reportDate(payment.collectedAt, isTamil, "dd MMM yyyy, hh:mm a")
+    val dateTimeStr = formatTruthfulCollectionDate(payment.collectedAt, isTamil = isTamil)
+    val shortRef = remember(settings.workspaceId, payment.id) {
+        if (payment.id > 0L) com.example.printing.ReceiptReferenceFormatter.paymentReceiptRef(settings.workspaceId, payment.id)
+        else com.example.printing.ReceiptReferenceFormatter.workBillRef(settings.workspaceId, -payment.id)
+    }
 
     val hasPartnership = com.example.ui.util.rememberBusinessPartnership(settings.workspaceId, workspaceMembers)
     val collectorDisplay = remember(payment, workspaceMembers, partners, ownerName, isTamil, hasPartnership) {
         val role = RoleUtils.normalizeRole(payment.collectorRole)
         val displayRole = com.example.ui.util.businessDisplayRole(role, hasPartnership)
-        val name = payment.collectorName.ifBlank { "Owner" }
+        val fallbackName = ownerName.ifBlank { RoleUtils.getRoleDisplayName(displayRole, isTamil) }
+        val name = payment.collectorName.ifBlank { fallbackName }
         RoleUtils.formatRoleAndName(displayRole, name, isTamil)
     }
 
@@ -998,18 +1093,22 @@ private fun CollectionHistoryCard(
                 .testTag("collection_history_card_${payment.id}").padding(vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Top Row: Customer Name, Amount & (Owner) Delete button
+            // Top Row: Short Ref + Sync Label, Amount & Spaced Print / Delete buttons
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(if (payment.isSynced) (if (isTamil) "வசூல்" else "Payment") else
-                    (if (isTamil) "ஒத்திசைவு நிலுவையில்" else "Pending sync"), fontSize = 12.sp, color = TextSecondaryDark,
-                    modifier = Modifier.weight(1f))
+                Text(
+                    text = if (payment.isSynced) shortRef else "$shortRef · ${if (isTamil) "ஒத்திசைவு நிலுவை" else "Recorded offline"}",
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = TextSecondaryDark,
+                    modifier = Modifier.weight(1f)
+                )
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     Text(
                         text = "${if (payment.status == "ACTIVE") "+" else ""}${formatInr(payment.amount, settings.currency)}",
@@ -1022,18 +1121,34 @@ private fun CollectionHistoryCard(
                             color = com.example.ui.theme.AlertDueRed,
                             modifier = Modifier.testTag("reversed_collection_${payment.id}"))
                     }
+                    if (payment.status == "ACTIVE" && onReprintPayment != null) {
+                        IconButton(
+                            onClick = { onReprintPayment(payment) },
+                            modifier = Modifier
+                                .size(40.dp)
+                                .testTag("reprint_collection_${payment.id}")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Print,
+                                contentDescription = if (isTamil) "வசூல் ரசீது மறுஅச்சு" else "Reprint Collection Receipt",
+                                tint = DeepSageGreen,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
                     if (payment.canReverse && onDeleteCollection != null) {
+                        Spacer(modifier = Modifier.width(4.dp))
                         IconButton(
                             onClick = { showDeleteDialog = true },
                             modifier = Modifier
-                                .size(32.dp)
+                                .size(40.dp)
                                 .testTag("reverse_collection_${payment.id}")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = if (isTamil) "வசூலைத் திரும்பப் பெறு" else "Reverse Collection",
                                 tint = com.example.ui.theme.AlertDueRed,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                         }
                     }
@@ -1103,7 +1218,8 @@ private fun CollectionJobCard(
     group: CollectionJobHistory, events: List<PaymentDisplayModel>, settings: AppSettingsEntity,
     workspaceMembers: List<WorkspaceMember>, partners: List<PartnerEntity>, ownerName: String,
     isTamil: Boolean, isOwner: Boolean, onDeleteCollection: ((Long) -> Unit)?,
-    initiallyExpanded: Boolean = false
+    initiallyExpanded: Boolean = false,
+    onReprintPayment: ((PaymentDisplayModel) -> Unit)? = null
 ) {
     var isExpanded by rememberSaveable(group.key) { mutableStateOf(initiallyExpanded) }
     val job = group.job
@@ -1131,7 +1247,7 @@ private fun CollectionJobCard(
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Bold,
                         color = ForestGreenHeader,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
                     )
                     Text(
@@ -1178,7 +1294,7 @@ private fun CollectionJobCard(
             }
             val latestCollection = events.maxOf { it.collectedAt }
             Text(
-                text = "${if (isTamil) "சமீபத்திய வசூல்" else "Latest matching collection"}: ${reportDate(latestCollection, isTamil, "dd MMM yyyy, hh:mm a")}",
+                text = "${if (isTamil) "சமீபத்திய வசூல்" else "Latest matching collection"}: ${formatTruthfulCollectionDate(latestCollection, isTamil = isTamil)}",
                 fontSize = 11.sp, color = TextSecondaryDark
             )
             if (job != null) Text(
@@ -1208,8 +1324,18 @@ private fun CollectionJobCard(
                     Text(totals?.let { formatInr(it.totalReceived, settings.currency) } ?: "—", fontWeight = FontWeight.Bold, color = SuccessPaidGreen)
                 }
                 Column(Modifier.weight(1f)) {
+                    val dueAmt = totals?.totalDue ?: 0.0
+                    val isFullyPaid = totals != null && dueAmt <= 0.005
                     Text(if (isTamil) "நிலுவை" else "Outstanding", fontSize = 11.sp, color = TextSecondaryDark)
-                    Text(totals?.let { formatInr(it.totalDue, settings.currency) } ?: "—", fontWeight = FontWeight.Bold, color = com.example.ui.theme.AlertDueRed)
+                    Text(
+                        text = when {
+                            totals == null -> "—"
+                            isFullyPaid -> if (isTamil) "முழுவதும் செலுத்தப்பட்டது · ${formatInr(0.0, settings.currency)}" else "Paid · ${formatInr(0.0, settings.currency)}"
+                            else -> formatInr(dueAmt, settings.currency)
+                        },
+                        fontWeight = FontWeight.Bold,
+                        color = if (isFullyPaid) SuccessPaidGreen else com.example.ui.theme.AlertDueRed
+                    )
                 }
             }
             if (job == null) {
@@ -1251,7 +1377,7 @@ private fun CollectionJobCard(
                     )
                     events.sortedWith(compareBy<PaymentDisplayModel> { it.collectedAt.takeIf { time -> time > 0 } ?: Long.MAX_VALUE }.thenBy { it.id }).forEach { payment ->
                         androidx.compose.runtime.key(payment.id) {
-                            CollectionHistoryCard(payment, settings, workspaceMembers, partners, ownerName, isTamil, isOwner, onDeleteCollection)
+                            CollectionHistoryCard(payment, settings, workspaceMembers, partners, ownerName, isTamil, isOwner, onDeleteCollection, onReprintPayment)
                         }
                     }
                 }
@@ -1259,3 +1385,174 @@ private fun CollectionJobCard(
         }
     }
 }
+
+@Composable
+private fun CollectionCustomerCard(
+    group: CustomerCollectionGroup,
+    displayByPaymentId: Map<Long, PaymentDisplayModel>,
+    settings: AppSettingsEntity,
+    workspaceMembers: List<WorkspaceMember>,
+    partners: List<PartnerEntity>,
+    ownerName: String,
+    isTamil: Boolean,
+    isOwner: Boolean,
+    onDeleteCollection: ((Long) -> Unit)?,
+    onReprintPayment: ((PaymentDisplayModel) -> Unit)? = null
+) {
+    var isExpanded by rememberSaveable(group.key) { mutableStateOf(false) }
+    val idTag = group.customerId?.toString() ?: group.key
+    val isPaidOff = group.remainingDue <= 0.005
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("collection_customer_card_$idTag"),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
+    ) {
+        Column(
+            modifier = Modifier.fillMaxWidth().padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = group.customerName,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = ForestGreenHeader,
+                        maxLines = 2,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (isTamil)
+                            "${group.timelineOldestFirst.size} வசூல் பதிவுகள் · சமீபத்தியது: ${formatTruthfulCollectionDate(group.latestCollectedAt, isTamil = true)}"
+                        else
+                            "${group.timelineOldestFirst.size} ${if (group.timelineOldestFirst.size == 1) "payment" else "payments"} · Latest: ${formatTruthfulCollectionDate(group.latestCollectedAt, isTamil = false)}",
+                        fontSize = 11.5.sp,
+                        color = TextSecondaryDark
+                    )
+                }
+                IconButton(
+                    onClick = { isExpanded = !isExpanded },
+                    modifier = Modifier
+                        .size(44.dp)
+                        .testTag("expand_customer_card_$idTag")
+                ) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (isExpanded) "Collapse customer timeline" else "Expand customer timeline",
+                        tint = DeepSageGreen
+                    )
+                }
+            }
+
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(Modifier.weight(1f)) {
+                    Text(if (isTamil) "மொத்த பில்" else "Total Billed", fontSize = 11.sp, color = TextSecondaryDark)
+                    Text(
+                        text = if (group.jobCount > 0) formatInr(group.totalBilled, settings.currency) else "—",
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = Color(0xFF0F172A)
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(if (isTamil) "வசூலித்தது" else "Collected", fontSize = 11.sp, color = TextSecondaryDark)
+                    Text(
+                        text = formatInr(group.matchingCollected, settings.currency),
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.5.sp,
+                        color = SuccessPaidGreen
+                    )
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(if (isTamil) "பாக்கி" else "Balance Due", fontSize = 11.sp, color = TextSecondaryDark)
+                    Surface(
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (isPaidOff) SuccessPaidGreenBg else Color(0xFFFEF2F2),
+                        modifier = Modifier.testTag("customer_due_badge_$idTag")
+                    ) {
+                        Text(
+                            text = if (isPaidOff) {
+                                if (isTamil) "செலுத்தியது · ${formatInr(0.0, settings.currency)}" else "Paid · ${formatInr(0.0, settings.currency)}"
+                            } else {
+                                formatInr(group.remainingDue, settings.currency)
+                            },
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isPaidOff) SuccessPaidGreen else com.example.ui.theme.AlertDueRed,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                        )
+                    }
+                }
+            }
+
+            AnimatedVisibility(
+                visible = isExpanded,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    HorizontalDivider(
+                        color = DeepSageGreen.copy(alpha = 0.2f),
+                        thickness = 1.dp,
+                        modifier = Modifier.padding(vertical = 4.dp)
+                    )
+                    Text(
+                        text = if (isTamil) "முழு கட்டண காலவரிசை · பழையவை முதலில்" else "Complete payment timeline · oldest first",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = DeepSageGreen
+                    )
+                    group.timelineOldestFirst.forEach { item ->
+                        val p = item.payment
+                        val displayModel = displayByPaymentId[p.id]?.copy(amount = item.displayAmount) ?: PaymentDisplayModel(
+                            id = p.id,
+                            groupKey = group.key,
+                            originalAmount = p.amount,
+                            isSynced = p.isSynced,
+                            customerName = p.customerName.ifBlank { group.customerName },
+                            amount = item.displayAmount,
+                            paymentMethod = p.paymentMethod,
+                            collectedAt = p.collectedAt,
+                            collectorUid = p.collectorUid.ifBlank { p.collectedByUid },
+                            collectorName = p.collectorName.ifBlank { p.collectedByName },
+                            collectorRole = p.collectorRole.ifBlank { p.collectedByRole },
+                            notes = p.notes,
+                            tractorId = p.tractorId,
+                            tractorLabel = p.tractorLabel,
+                            status = p.status,
+                            jobEntryId = p.jobEntryId,
+                            reversedAt = p.reversedAt,
+                            reversedByUid = p.reversedByUid
+                        )
+                        androidx.compose.runtime.key(p.id) {
+                            CollectionHistoryCard(
+                                payment = displayModel,
+                                settings = settings,
+                                workspaceMembers = workspaceMembers,
+                                partners = partners,
+                                ownerName = ownerName,
+                                isTamil = isTamil,
+                                isOwner = isOwner,
+                                onDeleteCollection = onDeleteCollection,
+                                onReprintPayment = onReprintPayment
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+

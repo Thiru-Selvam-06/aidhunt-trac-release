@@ -62,6 +62,7 @@ import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Phone
 import androidx.compose.material.icons.filled.PictureAsPdf
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
@@ -88,6 +89,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
@@ -216,7 +218,13 @@ fun CustomerCreditDueTab(
     expenses: List<com.example.data.entity.ExpenseEntity> = emptyList(),
     onEditCustomerProfile: ((CustomerEntity, CustomerEntity, () -> Unit) -> Unit)? = null,
     payments: List<com.example.data.entity.PaymentEntity> = emptyList(),
-    retainedOperations: List<com.example.data.entity.PendingOperationEntity> = emptyList()
+    retainedOperations: List<com.example.data.entity.PendingOperationEntity> = emptyList(),
+    printerManager: com.example.printing.BluetoothPrinterManager? = null,
+    onOpenPrinterSettings: (() -> Unit)? = null,
+    onRecordPaymentWithPrintOption: ((CustomerEntity, Double, Long, String, String, String, String, String, Boolean) -> Unit)? = null,
+    onPrintCustomerDues: ((CustomerEntity, List<JobEntryEntity>) -> Unit)? = null,
+    onPrintCustomerStatement: ((CustomerEntity, List<JobEntryEntity>, List<com.example.data.entity.PaymentEntity>) -> Unit)? = null,
+    onReprintJob: ((JobEntryEntity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isTamil = settings.language.equals("TA", ignoreCase = true)
@@ -490,9 +498,9 @@ fun CustomerCreditDueTab(
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier.align(Alignment.CenterVertically).testTag("btn_bulk_export_dues")
                 ) {
-                    Icon(Icons.Default.PictureAsPdf, contentDescription = null, tint = AlertDueRed, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(if (isTamil) "PDF அறிக்கை" else "Bulk Export", color = ForestGreenHeader)
+                    Icon(Icons.Default.PictureAsPdf, contentDescription = "Export PDF or Excel", tint = AlertDueRed, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(5.dp))
+                    Text("PDF / Excel", color = ForestGreenHeader, fontSize = 12.sp, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
         }
@@ -1009,12 +1017,23 @@ fun CustomerCreditDueTab(
             onDeleteCustomer = onDeleteCustomer,
             isOwner = isOwner,
             actorName = actorName,
-            actorUid = actorUid
+            actorUid = actorUid,
+            onPrintDuesSlip = onPrintCustomerDues?.let { { it(currentCustomer, customerJobs) } },
+            onReprintJob = onReprintJob
         )
     }
     // Dialog to Add Payment for Customer
     customerForPayment?.let { selected -> fullCustomerAccounts.find { it.workspaceId == selected.workspaceId && it.id == selected.id } }?.let { customer ->
         val currentCustomer = customer
+        val printerPrefsState = printerManager?.preferences?.collectAsState()
+        val printerConnState = printerManager?.connectionState?.collectAsState()
+        val savedPrintersState = printerManager?.savedProfiles?.collectAsState()
+        val printerPrefs = printerPrefsState?.value
+        val printerConn = printerConnState?.value ?: com.example.printing.PrinterConnectionState.Disconnected()
+        val activePrinterProfile = (printerConn as? com.example.printing.PrinterConnectionState.Connected)?.profile
+            ?: savedPrintersState?.value?.firstOrNull {
+                it.address.equals(printerPrefs?.defaultPrinterAddress, ignoreCase = true)
+            } ?: savedPrintersState?.value?.firstOrNull()
         RecordCustomerPaymentDialog(
             customer = currentCustomer,
             settings = settings,
@@ -1024,7 +1043,31 @@ fun CustomerCreditDueTab(
             partners = partners,
             actorUid = actorUid,
             sourceJobs = jobs,
+            showPrinterSection = printerManager != null,
+            activePrinter = activePrinterProfile,
+            printerConnectionState = printerConn,
+            defaultPrintAfterSave = printerPrefs?.let { it.printingEnabled && it.autoPrintCollectionReceipt } ?: false,
+            onChangePrinter = {
+                customerForPayment = null
+                onOpenPrinterSettings?.invoke()
+            },
             onDismiss = { customerForPayment = null },
+            onConfirmWithPrintOption = { amount, dateMillis, method, note, cUid, cName, cRole, printAfterSave ->
+                if (onRecordPaymentWithPrintOption != null) {
+                    onRecordPaymentWithPrintOption(currentCustomer, amount, dateMillis, method, note, cUid, cName, cRole, printAfterSave)
+                } else if (onRecordPaymentWithCollector != null) {
+                    onRecordPaymentWithCollector(currentCustomer, amount, dateMillis, method, note, cUid, cName, cRole)
+                } else {
+                    onRecordPayment?.invoke(currentCustomer, amount, dateMillis, method, note)
+                }
+                customerForPayment = null
+                if (selectedCustomer?.id == customer.id) {
+                    val updated = synchronizedCustomers.find { it.id == customer.id } ?: customers.find { it.id == customer.id }
+                    if (updated != null) {
+                        selectedCustomer = updated
+                    }
+                }
+            },
             onConfirm = { amount, dateMillis, method, note, cUid, cName, cRole ->
                 if (onRecordPaymentWithCollector != null) {
                     onRecordPaymentWithCollector(currentCustomer, amount, dateMillis, method, note, cUid, cName, cRole)
@@ -1032,7 +1075,6 @@ fun CustomerCreditDueTab(
                     onRecordPayment?.invoke(currentCustomer, amount, dateMillis, method, note)
                 }
                 customerForPayment = null
-                // Also update selectedCustomer if open
                 if (selectedCustomer?.id == customer.id) {
                     val updated = synchronizedCustomers.find { it.id == customer.id } ?: customers.find { it.id == customer.id }
                     if (updated != null) {
@@ -1283,6 +1325,9 @@ fun CustomerCreditDueTab(
                     val displayName = "Statement_${customer.name}"
                     com.example.excel.ExcelGeneratorHelper.downloadExcelToDownloads(context, it, displayName, isTamil)
                 }
+            },
+            onThermalPrint = onPrintCustomerStatement?.let { callback ->
+                { callback(currentCustomer, custJobs, custPayments) }
             },
             onDismiss = { pdfCustomerSelected = null }
         )
@@ -1547,12 +1592,12 @@ fun CustomerCreditDueCard(
                     ) {
                         Icon(
                             imageVector = Icons.Default.PictureAsPdf,
-                            contentDescription = if (isTamil) "அறிக்கை PDF ஆக பகிரவும்" else "Share Statement PDF",
+                            contentDescription = if (isTamil) "அறிக்கை (PDF / Excel)" else "Export Statement (PDF / Excel)",
                             tint = DeepSageGreen,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
-                            text = "PDF",
+                            text = "PDF / Excel",
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = DeepSageGreen
@@ -1610,7 +1655,9 @@ fun CustomerDetailSheet(
     workspaceMembers: List<com.example.data.firebase.WorkspaceMember> = emptyList(),
     partners: List<com.example.data.entity.PartnerEntity> = emptyList(),
     expenses: List<com.example.data.entity.ExpenseEntity> = emptyList(),
-    hasRetainedRecords: Boolean = jobs.isNotEmpty()
+    hasRetainedRecords: Boolean = jobs.isNotEmpty(),
+    onPrintDuesSlip: (() -> Unit)? = null,
+    onReprintJob: ((JobEntryEntity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     val isTamil = settings.language == "TA"
@@ -1742,9 +1789,29 @@ fun CustomerDetailSheet(
                             colors = ButtonDefaults.buttonColors(containerColor = ForestGreenHeader),
                             contentPadding = PaddingValues(horizontal = 4.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.PictureAsPdf, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Default.PictureAsPdf, contentDescription = "Export PDF or Excel", modifier = Modifier.size(15.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text(if (isTamil) "பகிர்க (PDF)" else "Share PDF", fontSize = 12.sp, maxLines = 1)
+                            Text("PDF / Excel", fontSize = 11.5.sp, maxLines = 1)
+                        }
+                    }
+                    if (onPrintDuesSlip != null) {
+                        OutlinedButton(
+                            onClick = onPrintDuesSlip,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .testTag("btn_print_customer_dues_slip"),
+                            shape = RoundedCornerShape(10.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, DeepSageGreen.copy(alpha = 0.6f))
+                        ) {
+                            Icon(Icons.Default.Print, contentDescription = null, tint = DeepSageGreen, modifier = Modifier.size(17.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isTamil) "நிலுவை ரசீது அச்சிடு (Dues Slip)" else "Print Dues Slip (Thermal)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = DeepSageGreen
+                            )
                         }
                     }
                 }
@@ -2055,7 +2122,8 @@ fun CustomerDetailSheet(
                 selectedJobForDetail = null
                 onDismiss()
                 onEditJob?.invoke(editJob)
-            } else null
+            } else null,
+            onReprintJob = onReprintJob
         )
     }
 
@@ -2160,7 +2228,13 @@ fun RecordCustomerPaymentDialog(
     partners: List<com.example.data.entity.PartnerEntity> = emptyList(),
     actorUid: String = "",
     sourceJobs: List<JobEntryEntity> = emptyList(),
+    showPrinterSection: Boolean = false,
+    activePrinter: com.example.printing.ThermalPrinterProfile? = null,
+    printerConnectionState: com.example.printing.PrinterConnectionState = com.example.printing.PrinterConnectionState.Disconnected(),
+    defaultPrintAfterSave: Boolean = false,
+    onChangePrinter: () -> Unit = {},
     onDismiss: () -> Unit,
+    onConfirmWithPrintOption: ((amount: Double, dateMillis: Long, method: String, note: String, collectorUid: String, collectorName: String, collectorRole: String, printAfterSave: Boolean) -> Unit)? = null,
     onConfirm: (amount: Double, dateMillis: Long, method: String, note: String, collectorUid: String, collectorName: String, collectorRole: String) -> Unit
 ) {
     val context = LocalContext.current
@@ -2174,6 +2248,7 @@ fun RecordCustomerPaymentDialog(
     var selectedPaymentMethod by remember { mutableStateOf("Cash") }
     var noteInput by remember { mutableStateOf("") }
     var hasAttemptedSubmit by remember { mutableStateOf(false) }
+    var printReceiptAfterSave by remember(customer.id, defaultPrintAfterSave) { mutableStateOf(defaultPrintAfterSave) }
     val amountValue = amountInput.toDoubleOrNull() ?: 0.0
     val roundedAmountValue = com.example.ui.util.FinancialCalculationEngine.roundNonNegativeMoney(amountValue)
     val isAmountInvalid = amountValue <= 0.0 || roundedAmountValue > roundedCustomerBalance
@@ -2200,6 +2275,8 @@ fun RecordCustomerPaymentDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
+        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp),
+        properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false),
         title = {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -2459,6 +2536,20 @@ fun RecordCustomerPaymentDialog(
                         .trackFocusedField(dialogNotesRequester, coroutineScope),
                     shape = RoundedCornerShape(10.dp)
                 )
+                if (showPrinterSection) {
+                    com.example.ui.screens.printer.InlineSavePrintControlCard(
+                        title = if (isTamil) "சேமித்த பின் ரசீது அச்சிடு" else "Print receipt after save",
+                        subtitle = if (isTamil) "கட்டண ரசீதை அச்சிடு" else "Print customer collection receipt",
+                        checked = printReceiptAfterSave,
+                        onCheckedChange = { printReceiptAfterSave = it },
+                        selectedPrinter = activePrinter,
+                        connectionState = printerConnectionState,
+                        isTamil = isTamil,
+                        onChangePrinter = onChangePrinter,
+                        switchTag = "payment_confirm_print_switch",
+                        changePrinterTag = "payment_confirm_change_printer"
+                    )
+                }
             }
         },
         confirmButton = {
@@ -2466,15 +2557,28 @@ fun RecordCustomerPaymentDialog(
                 onClick = {
                     hasAttemptedSubmit = true
                     if (!isAmountInvalid && dateError == null && selectedCollector.uid.isNotBlank()) {
-                        onConfirm(
-                            roundedAmountValue,
-                            paymentDateMillis,
-                            selectedPaymentMethod,
-                            noteInput.trim(),
-                            selectedCollector.uid,
-                            selectedCollector.name,
-                            selectedCollector.role
-                        )
+                        if (onConfirmWithPrintOption != null) {
+                            onConfirmWithPrintOption(
+                                roundedAmountValue,
+                                paymentDateMillis,
+                                selectedPaymentMethod,
+                                noteInput.trim(),
+                                selectedCollector.uid,
+                                selectedCollector.name,
+                                selectedCollector.role,
+                                printReceiptAfterSave
+                            )
+                        } else {
+                            onConfirm(
+                                roundedAmountValue,
+                                paymentDateMillis,
+                                selectedPaymentMethod,
+                                noteInput.trim(),
+                                selectedCollector.uid,
+                                selectedCollector.name,
+                                selectedCollector.role
+                            )
+                        }
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = SuccessPaidGreen),
@@ -2482,7 +2586,14 @@ fun RecordCustomerPaymentDialog(
                 enabled = !isAmountInvalid && dateError == null && selectedCollector.uid.isNotBlank(),
                 modifier = Modifier.testTag("btn_confirm_record_payment")
             ) {
-                Text(if (isTamil) "கட்டணத்தைச் சேமி" else "Save Payment", fontWeight = FontWeight.Bold)
+                Text(
+                    text = if (showPrinterSection && printReceiptAfterSave) {
+                        if (isTamil) "சேமி & அச்சிடு" else "Save & Print"
+                    } else {
+                        if (isTamil) "கட்டணத்தைச் சேமி" else "Save Payment"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
             }
         },
         dismissButton = {

@@ -24,11 +24,12 @@
     <string name="expense_copy_full_id">முழு எண்ணையும் நகலெடு</string>
     <string name="expense_tractor_prefix">டிராக்டர்</string>
     <string name="monthly_business_statement_title">மாதாந்திர வணிக அறிக்கை</string>
-    <string name="monthly_business_statement_subtitle">உறுதிப்படுத்தப்பட்ட வேலை, வசூல், செலவு &amp; பண இருப்பு</string>
-    <string name="report_cash_only_net">ரொக்க நிகரம் மட்டும்</string>
-    <string name="report_total_operating_net">மொத்த இயக்க நிகர லாபம்</string>
-    <string name="report_unverified_status">சரிபார்க்கப்படவில்லை</string>
+    <string name="monthly_business_statement_subtitle">சேமித்த வேலை, வசூல், செலவு &amp; ரொக்க விவரம்</string>
+    <string name="report_cash_only_net">வணிகச் செலவு கழித்த பின்</string>
+    <string name="report_total_operating_net">செலவுகள் கழித்த பின்</string>
+    <string name="report_unverified_status">தொடக்க ரொக்கம் பதிவு செய்யப்படவில்லை</string>
+    <string name="report_recorded_status">சேமித்த பதிவுகளிலிருந்து</string>
     <string name="report_verified_status">சரிபார்க்கப்பட்டது</string>
-    <string name="report_pending_excluded_label">நிலுவை / உறுதிப்படுத்தப்படாதவை விலக்கப்பட்டது</string>
-    <string name="report_cumulative_entitlement_note">மொத்த பங்குதாரர் உரிமை (அனைத்து காலமும் — தேதி வடிகட்டியால் மாறாது)</string>
+    <string name="report_pending_excluded_label">ஒத்திசைக்கப்படாத பதிவுகள் விலக்கப்பட்டது</string>
+    <string name="report_cumulative_entitlement_note">தேதி வடிகட்டியை மாற்றினாலும் அனைத்து கால மீதித் தொகை மாறாது.</string>
 </resources>

@@ -314,17 +314,16 @@ class ReportingProjectionEnginePhase1Test {
             periodSpec = ReportPeriodSpec.forMonth(2026, 11)
         )
 
-        assertTrue(statement.cashReconciliation.openingCashBalance is CashBalanceStatus.Unverified)
-        assertTrue(statement.cashReconciliation.closingCashBalance is CashBalanceStatus.Unverified)
-        assertNull(statement.cashReconciliation.openingCashBalance.verifiedAmountOrNull)
-        assertEquals("Unverified", statement.cashReconciliation.openingCashBalance.displayText(false) { "₹$it" })
-        assertEquals("சரிபார்க்கப்படவில்லை", statement.cashReconciliation.closingCashBalance.displayText(true) { "₹$it" })
-        assertTrue(UnverifiedCashReason.UNKNOWN_OPENING_BALANCE in
-            (statement.cashReconciliation.openingCashBalance as CashBalanceStatus.Unverified).reasons)
-        // Verified period movement is still shown cleanly!
+        // Clean dataset without manual baseline/physical confirmation now automatically produces Recorded balances (distinct from Verified!)
+        val recOpen = statement.cashReconciliation.openingCashBalance as CashBalanceStatus.Recorded
+        val recClose = statement.cashReconciliation.closingCashBalance as CashBalanceStatus.Recorded
+        assertEquals(0.0, recOpen.amount, 0.001)
+        assertEquals(3_500.0, recClose.amount, 0.001)
+        assertNull("Recorded cash must NOT claim physical verification", statement.cashReconciliation.openingCashBalance.verifiedAmountOrNull)
+        assertNull("Recorded cash must NOT claim physical verification", statement.cashReconciliation.closingCashBalance.verifiedAmountOrNull)
         assertEquals(3_500.0, statement.cashReconciliation.verifiedNetCashMovement, 0.0)
 
-        // Undated legacy embedded receipts also trigger Unverified even if baseline is provided
+        // Undated legacy embedded receipts still trigger Unverified in bounded periods even if baseline is provided
         val withLegacyUndated = inputWithUnknownOpening.copy(
             openingBalanceBasis = OpeningBalanceBasis.VerifiedBaseline(1_000.0),
             jobs = inputWithUnknownOpening.jobs + job(id = 2L, workAt = nov, billed = 900.0, paid = 900.0, notes = "Cash")
@@ -336,6 +335,14 @@ class ReportingProjectionEnginePhase1Test {
         assertTrue(legacyStatement.cashReconciliation.openingCashBalance is CashBalanceStatus.Unverified)
         assertEquals(900.0, legacyStatement.disclosure.undated.undatedLegacyReceiptsAmount, 0.0)
         assertEquals(4_000.0, legacyStatement.collectionSummary.datedTotalCollected, 0.0)
+
+        // Whereas in OVERALL (All-Time) without baseline, undated legacy receipts are safely included in automatic Recorded cash
+        val overallWithLegacy = ReportingProjectionEngine.projectMonthlyBusinessStatement(
+            input = withLegacyUndated.copy(openingBalanceBasis = OpeningBalanceBasis.Unknown),
+            periodSpec = ReportPeriodSpec.overall()
+        )
+        val overallClose = overallWithLegacy.cashReconciliation.closingCashBalance as CashBalanceStatus.Recorded
+        assertEquals(4_400.0, overallClose.amount, 0.001)
     }
 
     @Test

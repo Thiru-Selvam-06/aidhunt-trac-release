@@ -16,9 +16,14 @@ import com.example.data.reporting.CustomerDuesSnapshot
 import com.example.data.reporting.DataCompletenessDisclosure
 import com.example.data.reporting.ExpensesReportSnapshot
 import com.example.data.reporting.MonthlyBusinessStatementSnapshot
+import com.example.data.reporting.ReportPeriodMode
 import com.example.data.reporting.ReportTimeZone
 import com.example.data.reporting.WithdrawalsReportSnapshot
+import com.example.printing.ReceiptReferenceFormatter
 import com.example.ui.components.formatInrWithDecimals
+import com.example.ui.screens.account.MyAccountSnapshot
+import com.example.ui.screens.report.formatTruthfulCollectionDate
+import com.example.ui.util.FinancialCalculationEngine
 import com.example.ui.util.WorkBillingCalculator
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -55,8 +60,27 @@ object PdfReportBuilders {
         else -> fmt(0.0, currency)
     }
 
-    private fun fmtCashStatus(status: CashBalanceStatus, isTamil: Boolean, currency: String): String =
-        status.displayText(isTamil) { fmt(it, currency) }
+    private fun fmtCashStatus(
+        status: CashBalanceStatus,
+        isTamil: Boolean,
+        currency: String,
+        isClosing: Boolean = false
+    ): String = status.plainDisplayText(isTamil, { fmt(it, currency) }, isClosing = isClosing)
+
+    private fun cashStatusColor(status: CashBalanceStatus, calculatedColor: Int): Int = when (status) {
+        is CashBalanceStatus.Verified -> calculatedColor
+        is CashBalanceStatus.Recorded -> colBlue
+        is CashBalanceStatus.Unverified -> colAmber
+    }
+
+    private fun formatDisplayRole(
+        role: String,
+        isTamil: Boolean,
+        forcePartnership: Boolean = false
+    ): String {
+        val normalized = com.example.ui.util.businessDisplayRole(role, forcePartnership)
+        return com.example.data.auth.RoleUtils.getRoleDisplayName(normalized, isTamil)
+    }
 
     private fun contactLine(settings: AppSettingsEntity): String {
         val parts = listOfNotNull(
@@ -114,7 +138,7 @@ object PdfReportBuilders {
         settings: AppSettingsEntity,
         appliedFiltersLabel: String = ""
     ): PdfReportSpec {
-        val isTamil = settings.language == "ta" || snapshot.metadata.isTamil
+        val isTamil = settings.language.equals("ta", ignoreCase = true) || snapshot.metadata.isTamil
         val cur = settings.currency.ifBlank { snapshot.metadata.currency.ifBlank { "₹" } }
         val periodLabel = snapshot.metadata.period.label(isTamil)
         val generatedLabel = dateTimeFormat.format(Date(snapshot.metadata.generatedAtMillis))
@@ -126,54 +150,48 @@ object PdfReportBuilders {
 
         val blocks = mutableListOf<PdfSectionBlock>()
 
-        // 1A. Dual Operating Profitability & Executive Summary
+        // 1A. Profit Summary
         val prof = snapshot.profitability
         blocks.add(
             PdfSectionBlock.SummaryBox(
-                title = if (isTamil) "இரட்டை இயக்க லாபச் சுருக்கம் (Cash-Only vs Total Operating Net)" else "EXECUTIVE PROFITABILITY SUMMARY (DUAL OPERATING NET)",
+                title = if (isTamil) "லாப சுருக்கம்" else "PROFIT SUMMARY",
                 metrics = listOf(
                     PdfKeyValueMetric(
-                        if (isTamil) "வேலை பதிவு (Work Billed by Work Date)" else "Work Billed (by Actual Work Date)",
+                        if (isTamil) "வேலை வருமானம் (வேலை தேதியின்படி)" else "Work Billed (by Work Date)",
                         fmt(prof.workBilled, cur),
                         colBlue,
                         bold = true
                     ),
                     PdfKeyValueMetric(
-                        if (isTamil) "வசூல் (Collections by Receipt Date)" else "Collections Received (by Receipt Date)",
+                        if (isTamil) "மொத்த வசூல் (ரசீது தேதியின்படி)" else "Total Collected (by Receipt Date)",
                         fmt(prof.totalCollections, cur),
                         colGreen,
                         bold = true
                     ),
                     PdfKeyValueMetric(
-                        if (isTamil) "வணிகப் பணச் செலவு (Business Paid)" else "Business Paid Expenses (Reduces Cash)",
+                        if (isTamil) "ரொக்கத்திலிருந்து செலுத்திய செலவுகள்" else "Expenses Paid from Cash",
                         fmt(prof.businessPaidExpensesNet, cur),
                         colRed
                     ),
                     PdfKeyValueMetric(
-                        if (isTamil) "பங்குதாரர் சொந்தச் செலவு (I Paid)" else "Partner Personal Expenses (I Paid - Non-Cash)",
+                        if (isTamil) "பங்குதாரர்கள் சொந்தமாகச் செலுத்திய செலவுகள்" else "Expenses Paid Personally by Partners",
                         fmt(prof.personallyFundedExpensesNet, cur),
                         colAmber
                     ),
                     PdfKeyValueMetric(
-                        if (isTamil) "மொத்த இயக்கச் செலவு (Total Operating Expenses)" else "Total Operating Expenses (All Funding Sources)",
+                        if (isTamil) "மொத்த செலவுகள்" else "Total Operating Expenses",
                         fmt(prof.totalOperatingExpensesNet, cur),
                         colRed,
                         bold = true
                     ),
                     PdfKeyValueMetric(
-                        if (isTamil) "பண அடிப்படையிலான நிகர லாபம் (Cash-Only Net)" else "Cash-Only Operating Net (Collections - Business Paid)",
-                        fmt(prof.cashOnlyNet, cur),
-                        if (prof.cashOnlyNet >= 0) colGreen else colRed,
-                        bold = true
-                    ),
-                    PdfKeyValueMetric(
-                        if (isTamil) "மொத்த இயக்க நிகர லாபம் (Total Operating Net)" else "Total Operating Net (Collections - All Operating Expenses)",
+                        if (isTamil) "வணிக லாபம்" else "Business Profit",
                         fmt(prof.totalOperatingNet, cur),
                         if (prof.totalOperatingNet >= 0) colGreen else colRed,
                         bold = true
                     ),
                     PdfKeyValueMetric(
-                        if (isTamil) "வேலை அடிப்படையிலான நிகர லாபம் (Accrual Net)" else "Accrual Operating Net (Work Billed - All Expenses)",
+                        if (isTamil) "வேலை வருமானம் − மொத்த செலவுகள்" else "Work Billed Less All Expenses",
                         fmt(prof.accrualWorkLessOperatingExpenses, cur),
                         colDark
                     )
@@ -181,56 +199,83 @@ object PdfReportBuilders {
             )
         )
 
-        // 1B. Cash Reconciliation & Opening/Closing Status
+        // 1B. Cash Details & Balance Reconciliation
         val cash = snapshot.cashReconciliation
-        blocks.add(
-            PdfSectionBlock.SummaryBox(
-                title = if (isTamil) "பணக் கணக்கு சமரசம் (Cash Reconciliation)" else "BUSINESS CASH RECONCILIATION & VERIFICATION STATUS",
-                metrics = listOf(
+        val breakdown = com.example.ui.util.UnifiedCashProjection.breakdownFromStatement(snapshot)
+        val cashMetrics = buildList {
+            if (!snapshot.metadata.period.isOverall) {
+                add(
                     PdfKeyValueMetric(
-                        if (isTamil) "தொடக்க கையிருப்பு (Opening Cash)" else "Opening Cash Balance",
-                        fmtCashStatus(cash.openingCashBalance, isTamil, cur),
-                        if (cash.openingCashBalance.isVerified) colDark else colAmber,
+                        if (isTamil) "தொடக்க ரொக்கம்" else "Opening Cash",
+                        fmtCashStatus(cash.openingCashBalance, isTamil, cur, isClosing = false),
+                        cashStatusColor(cash.openingCashBalance, colDark),
                         bold = true
-                    ),
-                    PdfKeyValueMetric(
-                        if (isTamil) "+ உறுதிப்படுத்தப்பட்ட ரொக்க வரவு" else "+ Verified Cash Collections Inflow",
-                        fmt(cash.verifiedCashInflows, cur),
-                        colGreen
-                    ),
-                    PdfKeyValueMetric(
-                        if (isTamil) "- வணிகப் பணச் செலவு (Business Paid)" else "- Business Paid Cash Expenses Outflow",
-                        fmt(cash.verifiedBusinessCashOutflows, cur),
-                        colRed
-                    ),
-                    PdfKeyValueMetric(
-                        if (isTamil) "- பங்குதாரர் எடுப்புகள் (Withdrawals)" else "- Verified Partner Withdrawals Outflow",
-                        fmt(cash.verifiedWithdrawalsOutflows, cur),
-                        colAmber
-                    ),
-                    PdfKeyValueMetric(
-                        if (isTamil) "± பண சரிசெய்தல் (Confirmed Adjustments)" else "± Confirmed Cash Balance Adjustments (${cash.adjustmentsCount})",
-                        fmtSigned(cash.verifiedCashAdjustments, cur),
-                        colBlue
-                    ),
-                    PdfKeyValueMetric(
-                        if (isTamil) "உறுதிப்படுத்தப்பட்ட நிகர பண மாற்றம்" else "Verified Net Cash Movement in Period",
-                        fmtSigned(cash.verifiedNetCashMovement, cur),
-                        if (cash.verifiedNetCashMovement >= 0) colGreen else colRed,
-                        bold = true
-                    ),
-                    PdfKeyValueMetric(
-                        if (isTamil) "இறுதி கையிருப்பு (Closing Cash)" else "Closing Cash Balance",
-                        fmtCashStatus(cash.closingCashBalance, isTamil, cur),
-                        if (cash.closingCashBalance.isVerified) colGreen else colAmber,
-                        bold = true
-                    ),
-                    PdfKeyValueMetric(
-                        if (isTamil) "வங்கி / UPI வரவு (Non-Cash)" else "Non-Cash / UPI Collections (Tracked Separately)",
-                        fmt(cash.nonCashCollectionsInPeriod, cur),
-                        colMuted
                     )
                 )
+            }
+            add(
+                PdfKeyValueMetric(
+                    if (isTamil) "+ பெற்ற ரொக்கம்" else "+ Cash Received",
+                    fmt(cash.verifiedCashInflows, cur),
+                    colGreen
+                )
+            )
+            add(
+                PdfKeyValueMetric(
+                    if (isTamil) "- ரொக்கத்திலிருந்து செலுத்திய செலவுகள்" else "- Expenses Paid from Cash",
+                    fmt(cash.verifiedBusinessCashOutflows, cur),
+                    colRed
+                )
+            )
+            add(
+                PdfKeyValueMetric(
+                    if (isTamil) "- பங்குதாரர் எடுத்தது" else "- Partner Withdrawal",
+                    fmt(cash.verifiedWithdrawalsOutflows, cur),
+                    colAmber
+                )
+            )
+            add(
+                PdfKeyValueMetric(
+                    if (isTamil) "± ரொக்க திருத்தங்கள் (${cash.adjustmentsCount})" else "± Cash Corrections (${cash.adjustmentsCount})",
+                    fmtSigned(cash.verifiedCashAdjustments, cur),
+                    colBlue
+                )
+            )
+            add(
+                PdfKeyValueMetric(
+                    if (isTamil) "ரொக்க அதிகரிப்பு / குறைவு" else "Cash Increased or Decreased",
+                    fmtSigned(cash.verifiedNetCashMovement, cur),
+                    if (cash.verifiedNetCashMovement >= 0) colGreen else colRed,
+                    bold = true
+                )
+            )
+            add(
+                PdfKeyValueMetric(
+                    if (isTamil) "இறுதி ரொக்கம்" else "Closing Cash",
+                    fmtCashStatus(cash.closingCashBalance, isTamil, cur, isClosing = true),
+                    cashStatusColor(cash.closingCashBalance, colGreen),
+                    bold = true
+                )
+            )
+            add(
+                PdfKeyValueMetric(
+                    if (isTamil) "வங்கி / UPI வசூல் (லாபத்தில் சேர்க்கப்பட்டது; ரொக்கத்தில் இல்லை)" else "Digital Receipts (UPI / Bank — in Profit, not Cash)",
+                    fmt(breakdown.digitalReceipts, cur),
+                    colMuted
+                )
+            )
+            add(
+                PdfKeyValueMetric(
+                    if (isTamil) "ரொக்க கணக்கீட்டு நிலை" else "Cash Balance Basis",
+                    com.example.ui.util.PlainCashStatusFormatter.statusBadgeLabel(cash.closingCashBalance, isTamil),
+                    cashStatusColor(cash.closingCashBalance, colGreen)
+                )
+            )
+        }
+        blocks.add(
+            PdfSectionBlock.SummaryBox(
+                title = if (isTamil) "ரொக்க விவரம் & இருப்பு விளக்கம்" else "CASH DETAILS & BALANCE EXPLANATION",
+                metrics = cashMetrics
             )
         )
 
@@ -297,12 +342,16 @@ object PdfReportBuilders {
             extraLines = snapshot.metadata.reportingCriteriaNotes
         )?.let { blocks.add(it) }
 
-        // 1E. Partner Period Profit vs Cumulative All-Time Entitlement Table
+        // 1E. Partner Accounts Table
         val ps = snapshot.partnerSummary
         blocks.add(
             PdfSectionBlock.TableSection(
-                sectionTitle = if (isTamil) "பங்குதாரர் கால லாபப் பங்கு மற்றும் ஒட்டுமொத்த எடுப்பு தகுதி" else "PARTNER PERIOD PROFIT SHARE VS CUMULATIVE ALL-TIME ENTITLEMENT",
-                subtitle = "Period Distributable Profit: ${fmt(ps.periodDistributableProfit, cur)} • Period filters never alter cumulative all-time withdrawal eligibility.",
+                sectionTitle = if (isTamil) "பங்குதாரர் கணக்குகள்" else "PARTNER ACCOUNTS",
+                subtitle = if (isTamil) {
+                    "இந்தக் கால பகிர்வு லாபம்: ${fmt(ps.periodDistributableProfit, cur)} • தேதி வடிகட்டியை மாற்றினாலும் அனைத்து கால மீதித் தொகை மாறாது."
+                } else {
+                    "Profit to share this period: ${fmt(ps.periodDistributableProfit, cur)} • All-time remaining amounts stay the same even when you change the date filter."
+                },
                 columns = listOf(
                     PdfColumnSpec("PARTNER & ROLE", 0.22f, PdfColumnAlign.LEFT, bold = true),
                     PdfColumnSpec("SHARE %", 0.09f, PdfColumnAlign.RIGHT),
@@ -314,9 +363,10 @@ object PdfReportBuilders {
                 ),
                 rows = ps.periodAccounts.map { p ->
                     val statusTag = if (p.isFormerMember) " (Former)" else ""
+                    val roleLabel = formatDisplayRole(p.role, isTamil, ps.periodAccounts.size > 1)
                     PdfTableRow(
                         cells = listOf(
-                            PdfTableCell("${p.partnerName}$statusTag (${p.role})", bold = true),
+                            PdfTableCell("${p.partnerName}$statusTag ($roleLabel)", bold = true),
                             PdfTableCell(String.format(Locale.ENGLISH, "%.1f%%", p.profitSharePercentage)),
                             PdfTableCell(fmt(p.periodEarnedProfitShare, cur), textColor = if (p.periodEarnedProfitShare >= 0) colGreen else colRed),
                             PdfTableCell(fmt(p.periodPersonalInvestmentsIPaid, cur), textColor = colBlue),
@@ -626,32 +676,50 @@ object PdfReportBuilders {
         selectedMemberLabel: String = "All Partners"
     ): PdfReportSpec {
         val stmt = overview.statement
-        val isTamil = settings.language == "ta" || stmt.metadata.isTamil
+        val isTamil = settings.language.equals("ta", ignoreCase = true) || stmt.metadata.isTamil
         val cur = settings.currency.ifBlank { stmt.metadata.currency.ifBlank { "₹" } }
         val periodLabel = stmt.metadata.period.label(isTamil)
         val generatedLabel = dateTimeFormat.format(Date(stmt.metadata.generatedAtMillis))
 
         val blocks = mutableListOf<PdfSectionBlock>()
+        val displayedCollected = if (stmt.metadata.period.isOverall) {
+            stmt.collectionSummary.totalIncludingUndatedForOverall
+        } else {
+            stmt.collectionSummary.datedTotalCollected
+        }
+        val overviewMetrics = buildList {
+            add(PdfKeyValueMetric(if (isTamil) "மொத்த பதிவு" else "Total Recorded", fmt(stmt.workSummary.totalWorkBilled, cur), colBlue, bold = true))
+            add(PdfKeyValueMetric(if (isTamil) "மொத்த வசூல்" else "Total Collected", fmt(displayedCollected, cur), colGreen, bold = true))
+            add(PdfKeyValueMetric(if (isTamil) "ரொக்கத்திலிருந்து செலவு" else "Expenses Paid from Cash", fmt(stmt.profitability.businessPaidExpensesNet, cur), colRed))
+            add(PdfKeyValueMetric(if (isTamil) "சொந்தமாகச் செலுத்திய செலவு" else "Personally Paid Expenses", fmt(stmt.profitability.personallyFundedExpensesNet, cur), colAmber))
+            add(PdfKeyValueMetric(if (isTamil) "மொத்த செலவுகள்" else "Total Operating Expenses", fmt(stmt.profitability.totalOperatingExpensesNet, cur), colRed, bold = true))
+            add(PdfKeyValueMetric(if (isTamil) "வணிக லாபம்" else "Business Profit", fmt(stmt.profitability.totalOperatingNet, cur), if (stmt.profitability.totalOperatingNet >= 0) colGreen else colRed, bold = true))
+            add(PdfKeyValueMetric(if (isTamil) "வங்கி / UPI வசூல்" else "Digital Receipts (UPI / Bank)", fmt(stmt.cashReconciliation.nonCashCollectionsInPeriod, cur), colMuted))
+            add(PdfKeyValueMetric(if (isTamil) "பங்குதாரர் எடுத்தது" else "Partner Withdrawal", fmt(stmt.withdrawalSummary.totalWithdrawals, cur), colAmber))
+            add(PdfKeyValueMetric(if (isTamil) "கிடைக்கக்கூடிய வணிக இருப்பு" else "Available Business Balance", fmt(overview.availableBusinessCash, cur), colGreen, bold = true))
+            add(PdfKeyValueMetric(if (isTamil) "மொத்த பாக்கி" else "Total Due", fmt(stmt.receivablesSummary.liveTotalCustomerDues, cur), colRed, bold = true))
+            if (!stmt.metadata.period.isOverall) {
+                add(PdfKeyValueMetric(if (isTamil) "தொடக்க ரொக்கம்" else "Opening Cash", fmtCashStatus(stmt.cashReconciliation.openingCashBalance, isTamil, cur, isClosing = false), cashStatusColor(stmt.cashReconciliation.openingCashBalance, colDark)))
+            }
+            add(PdfKeyValueMetric(if (isTamil) "இறுதி ரொக்கம்" else "Closing Cash", fmtCashStatus(stmt.cashReconciliation.closingCashBalance, isTamil, cur, isClosing = true), cashStatusColor(stmt.cashReconciliation.closingCashBalance, colGreen), bold = true))
+            add(PdfKeyValueMetric(if (isTamil) "ரொக்க கணக்கீட்டு நிலை" else "Cash Balance Basis", com.example.ui.util.PlainCashStatusFormatter.statusBadgeLabel(stmt.cashReconciliation.closingCashBalance, isTamil), cashStatusColor(stmt.cashReconciliation.closingCashBalance, colGreen)))
+        }
 
         blocks.add(
             PdfSectionBlock.SummaryBox(
                 title = if (isTamil) "வணிக மேலோட்டச் சுருக்கம் ($scopeLabel)" else "BUSINESS OVERVIEW EXECUTIVE SUMMARY ($scopeLabel)",
-                metrics = listOf(
-                    PdfKeyValueMetric("Work Billed (by Work Date)", fmt(stmt.workSummary.totalWorkBilled, cur), colBlue, bold = true),
-                    PdfKeyValueMetric("Collections Received (by Receipt Date)", fmt(stmt.collectionSummary.datedTotalCollected, cur), colGreen, bold = true),
-                    PdfKeyValueMetric("Business Paid Expenses", fmt(stmt.profitability.businessPaidExpensesNet, cur), colRed),
-                    PdfKeyValueMetric("Partner Personal (I Paid) Expenses", fmt(stmt.profitability.personallyFundedExpensesNet, cur), colAmber),
-                    PdfKeyValueMetric("Cash-Only Operating Net", fmt(stmt.profitability.cashOnlyNet, cur), if (stmt.profitability.cashOnlyNet >= 0) colGreen else colRed, bold = true),
-                    PdfKeyValueMetric("Total Operating Net (Incl. I Paid)", fmt(stmt.profitability.totalOperatingNet, cur), if (stmt.profitability.totalOperatingNet >= 0) colGreen else colRed, bold = true),
-                    PdfKeyValueMetric("Available Business Cash (All-Time)", fmt(overview.availableBusinessCash, cur), colGreen, bold = true),
-                    PdfKeyValueMetric("Live Outstanding Customer Dues", fmt(stmt.receivablesSummary.liveTotalCustomerDues, cur), colRed, bold = true),
-                    PdfKeyValueMetric("Opening Cash Status", fmtCashStatus(stmt.cashReconciliation.openingCashBalance, isTamil, cur), colMuted),
-                    PdfKeyValueMetric("Closing Cash Status", fmtCashStatus(stmt.cashReconciliation.closingCashBalance, isTamil, cur), colMuted)
-                )
+                metrics = overviewMetrics
             )
         )
 
         buildDisclosureBlock(stmt.disclosure, isTamil, cur, stmt.metadata.reportingCriteriaNotes)?.let { blocks.add(it) }
+
+        val isMultiPartner = overview.partnerBreakdowns.count {
+            com.example.data.auth.RoleUtils.normalizeRole(it.role) in setOf(
+                com.example.data.auth.RoleUtils.ROLE_OWNER,
+                com.example.data.auth.RoleUtils.ROLE_PARTNER
+            )
+        } > 1
 
         // Partner Breakdown Table
         blocks.add(
@@ -667,9 +735,10 @@ object PdfReportBuilders {
                     PdfColumnSpec("WITHDRAWN", 0.16f, PdfColumnAlign.RIGHT, bold = true)
                 ),
                 rows = overview.partnerBreakdowns.map { b ->
+                    val roleLabel = formatDisplayRole(b.role, isTamil, isMultiPartner)
                     PdfTableRow(
                         cells = listOf(
-                            PdfTableCell("${b.partnerName} (${b.role})", bold = true),
+                            PdfTableCell("${b.partnerName} ($roleLabel)", bold = true),
                             PdfTableCell(fmt(b.recorded, cur)),
                             PdfTableCell(fmt(b.received, cur), textColor = colGreen),
                             PdfTableCell(fmt(b.due, cur), textColor = if (b.due > 0.005) colRed else colMuted),
@@ -719,7 +788,25 @@ object PdfReportBuilders {
                             PdfTableCell(fmt(j.currentPendingOnJob, cur), textColor = if (j.currentPendingOnJob > 0.005) colRed else colMuted, bold = true)
                         )
                     )
-                }
+                } + if (stmt.workSummary.schedule.isNotEmpty()) {
+                    listOf(
+                        PdfTableRow(
+                            isTotalsRow = true,
+                            cells = listOf(
+                                PdfTableCell("TOTAL (${stmt.workSummary.schedule.size} Jobs)", bold = true),
+                                PdfTableCell(""),
+                                PdfTableCell(WorkBillingCalculator.formatDuration(stmt.workSummary.totalDurationMinutes), bold = true),
+                                PdfTableCell(fmt(stmt.workSummary.totalWorkBilled, cur), bold = true),
+                                PdfTableCell(fmt(stmt.workSummary.currentPaidOnPeriodWork, cur), textColor = colGreen, bold = true),
+                                PdfTableCell(
+                                    fmt(stmt.workSummary.currentUnpaidOnPeriodWork, cur),
+                                    textColor = if (stmt.workSummary.currentUnpaidOnPeriodWork > 0.005) colRed else colGreen,
+                                    bold = true
+                                )
+                            )
+                        )
+                    )
+                } else emptyList()
             )
         )
 
@@ -829,7 +916,11 @@ object PdfReportBuilders {
             val extra = listOfNotNull(
                 duesSnapshot.historicalBalanceNote.takeIf { it.isNotBlank() }
             )
-            buildDisclosureBlock(duesSnapshot.disclosure, isTamil, cur, extra)?.let { blocks.add(it) }
+            // Keep Customer Credit Dues focused on customer accounts & sync status (omit unrelated cash-opening warnings).
+            val focusedDisclosure = duesSnapshot.disclosure.copy(
+                unverifiedReasons = emptyList()
+            )
+            buildDisclosureBlock(focusedDisclosure, isTamil, cur, extra)?.let { blocks.add(it) }
         }
 
         blocks.add(
@@ -1127,9 +1218,11 @@ object PdfReportBuilders {
                         p.tractorLabel.takeIf { it.isNotBlank() },
                         p.notes.takeIf { it.isNotBlank() }
                     ).joinToString(" • ").ifBlank { "-" }
+                    val shortRef = ReceiptReferenceFormatter.paymentReceiptRef(settings.workspaceId, p.id)
+                    val truthfulDate = formatTruthfulCollectionDate(p.collectedAt, p.createdAt)
                     PdfTableRow(
                         cells = listOf(
-                            PdfTableCell("R#${p.id} • ${dateTimeFormat.format(Date(p.collectedAt))}"),
+                            PdfTableCell("$shortRef (R#${p.id}) • $truthfulDate"),
                             PdfTableCell(p.customerName.ifBlank { linkedJob?.customerName ?: "Customer #${p.customerId}" }, bold = true),
                             PdfTableCell(workInfo),
                             PdfTableCell("${p.paymentMethod}${if (isReversed) " (REV)" else ""}", textColor = if (isReversed) colRed else colDark),
@@ -1359,9 +1452,10 @@ object PdfReportBuilders {
                         ),
                         rows = statuses.map { s ->
                             val takenTotal = s.takenShare + s.takenInvestment + s.takenPersonalUse
+                            val roleLabel = formatDisplayRole(s.role, isTamil, statuses.size > 1)
                             PdfTableRow(
                                 cells = listOf(
-                                    PdfTableCell("${s.partnerName} (${s.role})", bold = true),
+                                    PdfTableCell("${s.partnerName} ($roleLabel)", bold = true),
                                     PdfTableCell(String.format(Locale.ENGLISH, "%.1f%%", s.percentage)),
                                     PdfTableCell(fmt(s.remainingShare, cur), textColor = if (s.remainingShare >= 0) colGreen else colRed),
                                     PdfTableCell(fmt(s.remainingInvestment, cur), textColor = colBlue),
@@ -1428,7 +1522,7 @@ object PdfReportBuilders {
     }
 
     // =========================================================================
-    // 8. BALANCE SHEET PDF (Dual Operating Net + Cash Reconciliation + Multi-page Buckets)
+    // 8. BALANCE SHEET PDF (Simplified Summary + Work Billed + Reconciliation + Complete Details)
     // =========================================================================
     fun buildBalanceSheetSpec(
         settings: AppSettingsEntity,
@@ -1439,7 +1533,7 @@ object PdfReportBuilders {
         syncNotices: List<String> = emptyList(),
         balanceSheetSnapshot: BalanceSheetSnapshot? = null
     ): PdfReportSpec {
-        val isTamil = settings.language == "ta" || (balanceSheetSnapshot?.metadata?.isTamil == true)
+        val isTamil = settings.language.equals("ta", ignoreCase = true) || (balanceSheetSnapshot?.metadata?.isTamil == true)
         val cur = settings.currency.ifBlank { "₹" }
         val periodLabel = balanceSheetSnapshot?.metadata?.period?.label(isTamil) ?: "Selected Reporting Period"
         val generatedLabel = dateTimeFormat.format(Date(balanceSheetSnapshot?.metadata?.generatedAtMillis ?: System.currentTimeMillis()))
@@ -1449,77 +1543,271 @@ object PdfReportBuilders {
         if (balanceSheetSnapshot != null) {
             val prof = balanceSheetSnapshot.profitability
             val cash = balanceSheetSnapshot.cashReconciliation
+            val ws = balanceSheetSnapshot.workSummary
+            val cs = balanceSheetSnapshot.collectionSummary
+            val es = balanceSheetSnapshot.expenseSummary
+            val balanceBreakdown = com.example.ui.util.UnifiedCashProjection.breakdownFromBalanceSheet(balanceSheetSnapshot)
+
+            val netColor = when {
+                prof.totalOperatingNet > 0.004 -> colGreen
+                prof.totalOperatingNet < -0.004 -> colRed
+                else -> colMuted
+            }
+            val availColor = when {
+                balanceBreakdown.calculatedAvailableCash > 0.004 -> colGreen
+                balanceBreakdown.calculatedAvailableCash < -0.004 -> colRed
+                else -> colMuted
+            }
+
+            val summaryMetrics = buildList {
+                add(PdfKeyValueMetric(if (isTamil) "வேலை வருமானம் (Work Billed)" else "Work Billed", fmt(prof.workBilled, cur), colBlue, bold = true))
+                add(PdfKeyValueMetric(if (isTamil) "பெறப்பட்ட தொகை (Amount Received)" else "Amount Received", fmt(prof.totalCollections, cur), colGreen, bold = true))
+                add(PdfKeyValueMetric(if (isTamil) "மொத்த செலவுகள் (Total Expenses)" else "Total Expenses", fmt(prof.totalOperatingExpensesNet, cur), colRed, bold = true))
+                add(PdfKeyValueMetric(if (isTamil) "நிகர இருப்பு (Net Balance)" else "Net Balance", fmt(prof.totalOperatingNet, cur), netColor, bold = true))
+                add(PdfKeyValueMetric(if (isTamil) "+ தனிப்பட்ட முறையில் செலுத்திய செலவுகள்" else "+ Personally Paid Expenses", fmtSigned(balanceBreakdown.personallyPaidExpenses, cur), colGreen))
+                if (kotlin.math.abs(balanceBreakdown.otherNonCashFundedExpenses) > 0.004) {
+                    add(PdfKeyValueMetric(if (isTamil) "+ கடன் / பிற பணமில்லா செலவுகள்" else "+ Loan / Other Non-Cash Expenses", fmtSigned(balanceBreakdown.otherNonCashFundedExpenses, cur), colGreen))
+                }
+                add(PdfKeyValueMetric(if (isTamil) "− டிஜிட்டல் / வங்கி வசூல் (UPI / Bank)" else "− Digital Receipts (UPI / Bank)", fmtSigned(-balanceBreakdown.digitalReceipts, cur), colAmber))
+                add(PdfKeyValueMetric(if (isTamil) "− பங்குதாரர் எடுத்தது (Partner Withdrawal)" else "− Partner Withdrawal", fmtSigned(-balanceBreakdown.partnerWithdrawals, cur), colRed))
+                add(
+                    PdfKeyValueMetric(
+                        if (isTamil) "± ரொக்க திருத்தங்கள் (${cash.adjustmentsCount})" else "Cash Corrections (${cash.adjustmentsCount})",
+                        fmtSigned(balanceBreakdown.cashAdjustments, cur),
+                        colBlue
+                    )
+                )
+                if (kotlin.math.abs(balanceBreakdown.stage3CashDelta) > 0.004) {
+                    add(PdfKeyValueMetric(if (isTamil) "± கடன் / தீர்வு ரொக்க நகர்வுகள்" else "± Loan / Settlement Cash Movements", fmtSigned(balanceBreakdown.stage3CashDelta, cur), colBlue))
+                }
+                add(PdfKeyValueMetric(if (isTamil) "கிடைக்கக்கூடிய வணிக இருப்பு (Available Business Balance)" else "Available Business Balance", fmt(balanceBreakdown.calculatedAvailableCash, cur), availColor, bold = true))
+                add(PdfKeyValueMetric(if (isTamil) "ரொக்க கணக்கீட்டு நிலை" else "Cash Balance Basis", com.example.ui.util.PlainCashStatusFormatter.statusBadgeLabel(cash.closingCashBalance, isTamil), cashStatusColor(cash.closingCashBalance, colGreen)))
+            }
             blocks.add(
                 PdfSectionBlock.SummaryBox(
-                    title = if (isTamil) "இருப்புநிலை மற்றும் இரட்டை இயக்க நிகர லாபச் சுருக்கம்" else "BALANCE SHEET & DUAL OPERATING PROFITABILITY SUMMARY",
-                    metrics = listOf(
-                        PdfKeyValueMetric("Work Billed (by Actual Work Date)", fmt(prof.workBilled, cur), colBlue, bold = true),
-                        PdfKeyValueMetric("Collections Received (by Receipt Date)", fmt(prof.totalCollections, cur), colGreen, bold = true),
-                        PdfKeyValueMetric("Business Paid Expenses (Cash Outflow)", fmt(prof.businessPaidExpensesNet, cur), colRed),
-                        PdfKeyValueMetric("Partner Personal (I Paid) Expenses", fmt(prof.personallyFundedExpensesNet, cur), colAmber),
-                        PdfKeyValueMetric("Total Operating Expenses (All Sources)", fmt(prof.totalOperatingExpensesNet, cur), colRed, bold = true),
-                        PdfKeyValueMetric("Cash-Only Net (Collections - Business Paid)", fmt(prof.cashOnlyNet, cur), if (prof.cashOnlyNet >= 0) colGreen else colRed, bold = true),
-                        PdfKeyValueMetric("Total Operating Net (Collections - All Expenses)", fmt(prof.totalOperatingNet, cur), if (prof.totalOperatingNet >= 0) colGreen else colRed, bold = true),
-                        PdfKeyValueMetric("Verified Partner Withdrawals", fmt(cash.verifiedWithdrawalsOutflows, cur), colAmber),
-                        PdfKeyValueMetric("Opening Cash Balance", fmtCashStatus(cash.openingCashBalance, isTamil, cur), if (cash.openingCashBalance.isVerified) colDark else colAmber, bold = true),
-                        PdfKeyValueMetric("Closing Cash Balance", fmtCashStatus(cash.closingCashBalance, isTamil, cur), if (cash.closingCashBalance.isVerified) colGreen else colAmber, bold = true)
-                    )
+                    title = if (isTamil) "இருப்புநிலைச் சுருக்கம் & கிடைக்கக்கூடிய இருப்பு" else "BALANCE SUMMARY & AVAILABLE BUSINESS BALANCE",
+                    metrics = summaryMetrics
                 )
             )
             buildDisclosureBlock(balanceSheetSnapshot.disclosure, isTamil, cur, syncNotices + balanceSheetSnapshot.metadata.reportingCriteriaNotes)?.let { blocks.add(it) }
 
+            val groupingLabel = when (balanceSheetSnapshot.groupingMode) {
+                ReportPeriodMode.TODAY -> if (isTamil) "தினசரி" else "Daily"
+                ReportPeriodMode.MONTH_YEAR -> if (isTamil) "மாதாந்திர" else "Monthly"
+                else -> if (isTamil) "வருடாந்திர" else "Yearly"
+            }
+            val undatedRec = FinancialCalculationEngine.roundMoney(
+                balanceSheetSnapshot.disclosure.undated.undatedLegacyReceiptsAmount +
+                    balanceSheetSnapshot.disclosure.undated.undatedExplicitPaymentsAmount
+            )
+            val undatedExp = FinancialCalculationEngine.roundMoney(balanceSheetSnapshot.disclosure.undated.undatedExpensesAmount)
+            val hasUndatedBucket = kotlin.math.abs(undatedRec) > 0.004 || kotlin.math.abs(undatedExp) > 0.004
+            val undatedNet = FinancialCalculationEngine.roundMoney(undatedRec - undatedExp)
+
+            val bucketRows = balanceSheetSnapshot.buckets.map { b ->
+                val bNetColor = when {
+                    b.totalOperatingNet > 0.004 -> colGreen
+                    b.totalOperatingNet < -0.004 -> colRed
+                    else -> colMuted
+                }
+                PdfTableRow(
+                    cells = listOf(
+                        PdfTableCell(b.title(isTamil), bold = true),
+                        PdfTableCell(fmt(b.workBilled, cur), textColor = colBlue),
+                        PdfTableCell(fmt(b.totalCollected, cur), textColor = colGreen),
+                        PdfTableCell(fmt(b.totalOperatingExpensesNet, cur), textColor = colRed),
+                        PdfTableCell(fmt(b.totalOperatingNet, cur), textColor = bNetColor, bold = true)
+                    )
+                )
+            } + if (hasUndatedBucket) {
+                val uNetColor = when {
+                    undatedNet > 0.004 -> colGreen
+                    undatedNet < -0.004 -> colRed
+                    else -> colMuted
+                }
+                listOf(
+                    PdfTableRow(
+                        cells = listOf(
+                            PdfTableCell(if (isTamil) "தேதி பதிவில்லாத பதிவுகள் (மொத்தம் மட்டும்)" else "Undated Records (Overall Only)", bold = true),
+                            PdfTableCell(fmt(0.0, cur), textColor = colBlue),
+                            PdfTableCell(fmt(undatedRec, cur), textColor = colGreen),
+                            PdfTableCell(fmt(undatedExp, cur), textColor = colRed),
+                            PdfTableCell(fmt(undatedNet, cur), textColor = uNetColor, bold = true)
+                        )
+                    )
+                )
+            } else emptyList()
+
             blocks.add(
                 PdfSectionBlock.TableSection(
-                    sectionTitle = if (isTamil) "கால வாரியான இருப்புநிலை பட்டியல்" else "PERIOD-BY-PERIOD OPERATING & CASH MOVEMENT SCHEDULE",
-                    subtitle = "${balanceSheetSnapshot.buckets.size} period bucket(s) (${balanceSheetSnapshot.groupingMode.name})",
+                    sectionTitle = if (isTamil) "$groupingLabel இருப்புநிலை விவரம்" else "${groupingLabel.uppercase(Locale.ROOT)} BREAKDOWN SCHEDULE",
+                    subtitle = "${balanceSheetSnapshot.buckets.size} period(s) • Amounts in $cur",
                     columns = listOf(
-                        PdfColumnSpec("PERIOD", 0.18f, PdfColumnAlign.LEFT, bold = true),
-                        PdfColumnSpec("WORK BILLED", 0.14f, PdfColumnAlign.RIGHT),
-                        PdfColumnSpec("COLLECTED", 0.14f, PdfColumnAlign.RIGHT),
-                        PdfColumnSpec("BIZ PAID EXP", 0.13f, PdfColumnAlign.RIGHT),
-                        PdfColumnSpec("I PAID EXP", 0.13f, PdfColumnAlign.RIGHT),
-                        PdfColumnSpec("CASH-ONLY NET", 0.14f, PdfColumnAlign.RIGHT, bold = true),
-                        PdfColumnSpec("OPERATING NET", 0.14f, PdfColumnAlign.RIGHT, bold = true)
+                        PdfColumnSpec(if (isTamil) "காலம்" else "PERIOD", 0.28f, PdfColumnAlign.LEFT, bold = true),
+                        PdfColumnSpec(if (isTamil) "வேலை வருமானம்" else "WORK BILLED", 0.18f, PdfColumnAlign.RIGHT, bold = true),
+                        PdfColumnSpec(if (isTamil) "பெறப்பட்ட தொகை" else "AMOUNT RECEIVED", 0.18f, PdfColumnAlign.RIGHT),
+                        PdfColumnSpec(if (isTamil) "செலவுகள்" else "EXPENSES", 0.18f, PdfColumnAlign.RIGHT),
+                        PdfColumnSpec(if (isTamil) "நிகர இருப்பு" else "NET BALANCE", 0.18f, PdfColumnAlign.RIGHT, bold = true)
                     ),
-                    rows = balanceSheetSnapshot.buckets.map { b ->
-                        PdfTableRow(
-                            cells = listOf(
-                                PdfTableCell(b.title(isTamil), bold = true),
-                                PdfTableCell(fmt(b.workBilled, cur)),
-                                PdfTableCell(fmt(b.totalCollected, cur), textColor = colGreen),
-                                PdfTableCell(fmt(b.businessPaidExpensesNet, cur), textColor = colRed),
-                                PdfTableCell(fmt(b.personallyFundedExpensesNet, cur), textColor = colAmber),
-                                PdfTableCell(fmt(b.cashOnlyNet, cur), textColor = if (b.cashOnlyNet >= 0) colGreen else colRed, bold = true),
-                                PdfTableCell(fmt(b.totalOperatingNet, cur), textColor = if (b.totalOperatingNet >= 0) colGreen else colRed, bold = true)
-                            )
-                        )
-                    } + if (balanceSheetSnapshot.buckets.isNotEmpty()) {
+                    rows = bucketRows + if (bucketRows.isNotEmpty()) {
                         listOf(
                             PdfTableRow(
                                 isTotalsRow = true,
                                 cells = listOf(
-                                    PdfTableCell("TOTAL (${balanceSheetSnapshot.buckets.size} Periods)", bold = true),
-                                    PdfTableCell(fmt(prof.workBilled, cur), bold = true),
+                                    PdfTableCell(if (isTamil) "மொத்தம் (${balanceSheetSnapshot.buckets.size})" else "TOTAL (${balanceSheetSnapshot.buckets.size} Periods)", bold = true),
+                                    PdfTableCell(fmt(prof.workBilled, cur), textColor = colBlue, bold = true),
                                     PdfTableCell(fmt(prof.totalCollections, cur), textColor = colGreen, bold = true),
-                                    PdfTableCell(fmt(prof.businessPaidExpensesNet, cur), textColor = colRed, bold = true),
-                                    PdfTableCell(fmt(prof.personallyFundedExpensesNet, cur), textColor = colAmber, bold = true),
-                                    PdfTableCell(fmt(prof.cashOnlyNet, cur), textColor = if (prof.cashOnlyNet >= 0) colGreen else colRed, bold = true),
-                                    PdfTableCell(fmt(prof.totalOperatingNet, cur), textColor = if (prof.totalOperatingNet >= 0) colGreen else colRed, bold = true)
+                                    PdfTableCell(fmt(prof.totalOperatingExpensesNet, cur), textColor = colRed, bold = true),
+                                    PdfTableCell(fmt(prof.totalOperatingNet, cur), textColor = netColor, bold = true)
                                 )
                             )
                         )
                     } else emptyList()
                 )
             )
+
+            // Complete Transaction Details & Grand Totals: Work Records, Collections, Expenses
+            if (ws.schedule.isNotEmpty()) {
+                blocks.add(
+                    PdfSectionBlock.TableSection(
+                        sectionTitle = if (isTamil) "வேலைப் பதிவுகள் விவரம் (Work Records)" else "WORK RECORDS SCHEDULE (WORK BILLED)",
+                        subtitle = "${ws.schedule.size} confirmed work entries",
+                        columns = listOf(
+                            PdfColumnSpec("JOB # / DATE", 0.16f, PdfColumnAlign.LEFT),
+                            PdfColumnSpec("CUSTOMER", 0.22f, PdfColumnAlign.LEFT, bold = true),
+                            PdfColumnSpec("WORK & TRACTOR", 0.26f, PdfColumnAlign.LEFT),
+                            PdfColumnSpec("BILLED", 0.12f, PdfColumnAlign.RIGHT, bold = true),
+                            PdfColumnSpec("PAID", 0.12f, PdfColumnAlign.RIGHT),
+                            PdfColumnSpec("DUE", 0.12f, PdfColumnAlign.RIGHT)
+                        ),
+                        rows = ws.schedule.map { j ->
+                            PdfTableRow(
+                                cells = listOf(
+                                    PdfTableCell("#${j.jobId} • ${dateFormat.format(Date(j.workTimestamp))}"),
+                                    PdfTableCell(j.customerName, bold = true),
+                                    PdfTableCell("${j.workType} (${j.tractorLabel})"),
+                                    PdfTableCell(fmt(j.totalBilled, cur), textColor = colBlue, bold = true),
+                                    PdfTableCell(fmt(j.currentPaidOnJob, cur), textColor = colGreen),
+                                    PdfTableCell(fmt(j.currentPendingOnJob, cur), textColor = if (j.currentPendingOnJob > 0.005) colRed else colMuted)
+                                )
+                            )
+                        } + listOf(
+                            PdfTableRow(
+                                isTotalsRow = true,
+                                cells = listOf(
+                                    PdfTableCell("TOTAL (${ws.schedule.size} Jobs)", bold = true),
+                                    PdfTableCell(""),
+                                    PdfTableCell(""),
+                                    PdfTableCell(fmt(ws.totalWorkBilled, cur), textColor = colBlue, bold = true),
+                                    PdfTableCell(fmt(ws.currentPaidOnPeriodWork, cur), textColor = colGreen, bold = true),
+                                    PdfTableCell(fmt(ws.currentUnpaidOnPeriodWork, cur), textColor = colRed, bold = true)
+                                )
+                            )
+                        )
+                    )
+                )
+            }
+
+            if (cs.schedule.isNotEmpty()) {
+                blocks.add(
+                    PdfSectionBlock.TableSection(
+                        sectionTitle = if (isTamil) "வசூல் விவரம் (Collections)" else "COLLECTIONS SCHEDULE (AMOUNT RECEIVED)",
+                        subtitle = "${cs.schedule.size} dated receipts",
+                        columns = listOf(
+                            PdfColumnSpec("RECEIPT / DATE", 0.22f, PdfColumnAlign.LEFT),
+                            PdfColumnSpec("CUSTOMER", 0.26f, PdfColumnAlign.LEFT, bold = true),
+                            PdfColumnSpec("METHOD", 0.14f, PdfColumnAlign.LEFT),
+                            PdfColumnSpec("COLLECTOR", 0.20f, PdfColumnAlign.LEFT),
+                            PdfColumnSpec("AMOUNT", 0.18f, PdfColumnAlign.RIGHT, bold = true)
+                        ),
+                        rows = cs.schedule.map { r ->
+                            PdfTableRow(
+                                cells = listOf(
+                                    PdfTableCell("R#${r.paymentId} • ${dateFormat.format(Date(r.collectedAt))}"),
+                                    PdfTableCell(r.customerName, bold = true),
+                                    PdfTableCell(r.paymentMethod),
+                                    PdfTableCell(r.collectorName.ifBlank { "Partner" }),
+                                    PdfTableCell(fmt(r.amount, cur), textColor = colGreen, bold = true)
+                                )
+                            )
+                        } + listOf(
+                            PdfTableRow(
+                                isTotalsRow = true,
+                                cells = listOf(
+                                    PdfTableCell("TOTAL (${cs.schedule.size} Receipts)", bold = true),
+                                    PdfTableCell(""),
+                                    PdfTableCell("Cash: ${fmt(cs.cashCollected, cur)}"),
+                                    PdfTableCell("Digital: ${fmt(cs.nonCashCollected, cur)}"),
+                                    PdfTableCell(fmt(cs.datedTotalCollected, cur), textColor = colGreen, bold = true)
+                                )
+                            )
+                        )
+                    )
+                )
+            }
+
+            if (es.schedule.isNotEmpty()) {
+                blocks.add(
+                    PdfSectionBlock.TableSection(
+                        sectionTitle = if (isTamil) "செலவுகள் விவரம் (Expenses)" else "OPERATING EXPENSES SCHEDULE",
+                        subtitle = "${es.schedule.size} dated expense entries",
+                        columns = listOf(
+                            PdfColumnSpec("EXP # / DATE", 0.20f, PdfColumnAlign.LEFT),
+                            PdfColumnSpec("CATEGORY", 0.18f, PdfColumnAlign.LEFT, bold = true),
+                            PdfColumnSpec("FUNDING", 0.18f, PdfColumnAlign.LEFT),
+                            PdfColumnSpec("DESCRIPTION", 0.26f, PdfColumnAlign.LEFT),
+                            PdfColumnSpec("AMOUNT", 0.18f, PdfColumnAlign.RIGHT, bold = true)
+                        ),
+                        rows = es.schedule.map { e ->
+                            val fundingLabel = when (e.fundingKey) {
+                                "BUSINESS" -> "Business Paid"
+                                "PERSONAL" -> "Personal (${e.paidByName})"
+                                "EXTERNAL_LOAN" -> "Loan Funded"
+                                else -> e.paidBy.ifBlank { "Unspecified" }
+                            }
+                            PdfTableRow(
+                                cells = listOf(
+                                    PdfTableCell("#${e.expenseId} • ${dateFormat.format(Date(e.dateTimestamp))}"),
+                                    PdfTableCell(e.expenseType, bold = true),
+                                    PdfTableCell(fundingLabel),
+                                    PdfTableCell(e.description.ifBlank { "-" }),
+                                    PdfTableCell(
+                                        if (e.isRefund) "-${fmt(abs(e.amount), cur)}" else fmt(e.amount, cur),
+                                        textColor = if (e.isRefund) colGreen else colRed,
+                                        bold = true
+                                    )
+                                )
+                            )
+                        } + listOf(
+                            PdfTableRow(
+                                isTotalsRow = true,
+                                cells = listOf(
+                                    PdfTableCell("TOTAL (${es.schedule.size} Expenses)", bold = true),
+                                    PdfTableCell(""),
+                                    PdfTableCell("Biz: ${fmt(es.businessPaid.netAmount, cur)}"),
+                                    PdfTableCell("Personal: ${fmt(es.personallyFundedIPaid.netAmount, cur)}"),
+                                    PdfTableCell(fmt(es.combinedOperating.netAmount, cur), textColor = colRed, bold = true)
+                                )
+                            )
+                        )
+                    )
+                )
+            }
         } else {
+            val totalWorkBilled = FinancialCalculationEngine.roundMoney(periodSummary.sumOf { it.workBilled })
+            val netColor = when {
+                netBalance > 0.004 -> colGreen
+                netBalance < -0.004 -> colRed
+                else -> colMuted
+            }
             blocks.add(
                 PdfSectionBlock.SummaryBox(
-                    title = if (isTamil) "இருப்புநிலைச் சுருக்கம்" else "BALANCE SHEET SUMMARY",
+                    title = if (isTamil) "இருப்புநிலைச் சுருக்கம்" else "BALANCE SUMMARY",
                     metrics = listOf(
-                        PdfKeyValueMetric("Amount Received (Collections)", fmt(totalSales, cur), colGreen, bold = true),
-                        PdfKeyValueMetric("Total Operating Expenses", fmt(totalExpenses, cur), colRed, bold = true),
-                        PdfKeyValueMetric("Net Operating Balance", fmt(netBalance, cur), if (netBalance >= 0) colGreen else colRed, bold = true),
-                        PdfKeyValueMetric("Total Period Buckets", "${periodSummary.size} period(s)", colDark)
+                        PdfKeyValueMetric(if (isTamil) "வேலை வருமானம்" else "Work Billed", fmt(totalWorkBilled, cur), colBlue, bold = true),
+                        PdfKeyValueMetric(if (isTamil) "பெறப்பட்ட தொகை" else "Amount Received", fmt(totalSales, cur), colGreen, bold = true),
+                        PdfKeyValueMetric(if (isTamil) "மொத்த செலவுகள்" else "Total Expenses", fmt(totalExpenses, cur), colRed, bold = true),
+                        PdfKeyValueMetric(if (isTamil) "நிகர இருப்பு" else "Net Balance", fmt(netBalance, cur), netColor, bold = true)
                     )
                 )
             )
@@ -1534,21 +1822,28 @@ object PdfReportBuilders {
             }
             blocks.add(
                 PdfSectionBlock.TableSection(
-                    sectionTitle = "PERIOD BREAKDOWN SCHEDULE",
+                    sectionTitle = if (isTamil) "கால வாரியான இருப்புநிலை" else "PERIOD BREAKDOWN SCHEDULE",
                     subtitle = "${periodSummary.size} period row(s)",
                     columns = listOf(
-                        PdfColumnSpec("PERIOD / DATE", 0.34f, PdfColumnAlign.LEFT, bold = true),
-                        PdfColumnSpec("AMOUNT RECEIVED", 0.22f, PdfColumnAlign.RIGHT),
-                        PdfColumnSpec("EXPENSES", 0.22f, PdfColumnAlign.RIGHT),
-                        PdfColumnSpec("NET BALANCE", 0.22f, PdfColumnAlign.RIGHT, bold = true)
+                        PdfColumnSpec("PERIOD / DATE", 0.28f, PdfColumnAlign.LEFT, bold = true),
+                        PdfColumnSpec("WORK BILLED", 0.18f, PdfColumnAlign.RIGHT, bold = true),
+                        PdfColumnSpec("AMOUNT RECEIVED", 0.18f, PdfColumnAlign.RIGHT),
+                        PdfColumnSpec("EXPENSES", 0.18f, PdfColumnAlign.RIGHT),
+                        PdfColumnSpec("NET BALANCE", 0.18f, PdfColumnAlign.RIGHT, bold = true)
                     ),
                     rows = periodSummary.map { row ->
+                        val rColor = when {
+                            row.balance > 0.004 -> colGreen
+                            row.balance < -0.004 -> colRed
+                            else -> colMuted
+                        }
                         PdfTableRow(
                             cells = listOf(
                                 PdfTableCell(row.periodLabel, bold = true),
+                                PdfTableCell(fmt(row.workBilled, cur), textColor = colBlue),
                                 PdfTableCell(fmt(row.sales, cur), textColor = colGreen),
                                 PdfTableCell(fmt(row.expenses, cur), textColor = colRed),
-                                PdfTableCell(fmt(row.balance, cur), textColor = if (row.balance >= 0) colGreen else colRed, bold = true)
+                                PdfTableCell(fmt(row.balance, cur), textColor = rColor, bold = true)
                             )
                         )
                     } + if (periodSummary.isNotEmpty()) {
@@ -1557,9 +1852,10 @@ object PdfReportBuilders {
                                 isTotalsRow = true,
                                 cells = listOf(
                                     PdfTableCell("TOTAL (${periodSummary.size} Periods)", bold = true),
+                                    PdfTableCell(fmt(totalWorkBilled, cur), textColor = colBlue, bold = true),
                                     PdfTableCell(fmt(totalSales, cur), textColor = colGreen, bold = true),
                                     PdfTableCell(fmt(totalExpenses, cur), textColor = colRed, bold = true),
-                                    PdfTableCell(fmt(netBalance, cur), textColor = if (netBalance >= 0) colGreen else colRed, bold = true)
+                                    PdfTableCell(fmt(netBalance, cur), textColor = netColor, bold = true)
                                 )
                             )
                         )
@@ -1572,7 +1868,7 @@ object PdfReportBuilders {
         return PdfReportSpec(
             businessName = settings.businessName.ifBlank { balanceSheetSnapshot?.metadata?.businessName ?: "AIDHUNT TRAC" },
             businessContactLine = contactLine(settings),
-            reportTitle = if (isTamil) "இருப்புநிலை மற்றும் லாப/நட்ட அறிக்கை (BALANCE SHEET)" else "BALANCE SHEET & PROFIT/LOSS RECONCILIATION STATEMENT",
+            reportTitle = if (isTamil) "இருப்புநிலை அறிக்கை (BALANCE SHEET)" else "BALANCE SHEET REPORT",
             periodLabel = periodLabel,
             generatedAtIstLabel = generatedLabel,
             appliedFiltersLabel = "Period: $periodLabel",
@@ -1695,10 +1991,11 @@ object PdfReportBuilders {
         partnerUid: String?,
         settings: AppSettingsEntity
     ): PdfReportSpec {
-        val isTamil = settings.language == "ta" || statement.metadata.isTamil
+        val isTamil = settings.language.equals("ta", ignoreCase = true) || statement.metadata.isTamil
         val cur = settings.currency.ifBlank { statement.metadata.currency.ifBlank { "₹" } }
         val periodLabel = statement.metadata.period.label(isTamil)
         val generatedLabel = dateTimeFormat.format(Date(statement.metadata.generatedAtMillis))
+        val isMultiPartner = statement.partnerSummary.periodAccounts.size > 1
 
         val targetAccounts = if (!partnerUid.isNullOrBlank()) {
             statement.partnerSummary.periodAccounts.filter { it.partnerUid == partnerUid }
@@ -1716,14 +2013,14 @@ object PdfReportBuilders {
 
         blocks.add(
             PdfSectionBlock.SummaryBox(
-                title = if (isTamil) "பங்குதாரர் கணக்கு அறிக்கைச் சுருக்கம் ($headerPartnerName)" else "PARTNER ACCOUNT STATEMENT SUMMARY ($headerPartnerName)",
+                title = if (isTamil) "பங்குதாரர் கணக்கு சுருக்கம் ($headerPartnerName)" else "PARTNER ACCOUNT SUMMARY ($headerPartnerName)",
                 metrics = listOf(
-                    PdfKeyValueMetric("Period Distributable Profit (Whole Business)", fmt(statement.partnerSummary.periodDistributableProfit, cur), colBlue, bold = true),
-                    PdfKeyValueMetric("Period Earned Profit Share ($headerPartnerName)", fmt(targetAccounts.sumOf { it.periodEarnedProfitShare }, cur), colGreen, bold = true),
-                    PdfKeyValueMetric("Period Personal Investments (I Paid)", fmt(targetAccounts.sumOf { it.periodPersonalInvestmentsIPaid }, cur), colBlue, bold = true),
-                    PdfKeyValueMetric("Period Withdrawals Taken", fmt(targetAccounts.sumOf { it.periodTotalWithdrawals }, cur), colAmber, bold = true),
-                    PdfKeyValueMetric("Period Net Entitlement Movement", fmtSigned(targetAccounts.sumOf { it.periodNetEntitlementChange }, cur), colDark, bold = true),
-                    PdfKeyValueMetric("Cumulative All-Time Withdrawable Entitlement", fmt(targetAccounts.sumOf { it.cumulativeLiveEntitlement }, cur), colGreen, bold = true)
+                    PdfKeyValueMetric("Profit to Share This Period (Whole Business)", fmt(statement.partnerSummary.periodDistributableProfit, cur), colBlue, bold = true),
+                    PdfKeyValueMetric("Profit Earned This Period ($headerPartnerName)", fmt(targetAccounts.sumOf { it.periodEarnedProfitShare }, cur), colGreen, bold = true),
+                    PdfKeyValueMetric("Personal Expenses Paid ($headerPartnerName)", fmt(targetAccounts.sumOf { it.periodPersonalInvestmentsIPaid }, cur), colBlue, bold = true),
+                    PdfKeyValueMetric("Money Taken This Period", fmt(targetAccounts.sumOf { it.periodTotalWithdrawals }, cur), colAmber, bold = true),
+                    PdfKeyValueMetric("Net Change This Period", fmtSigned(targetAccounts.sumOf { it.periodNetEntitlementChange }, cur), colDark, bold = true),
+                    PdfKeyValueMetric("Remaining Amount to Receive — All Time", fmt(targetAccounts.sumOf { it.cumulativeLiveEntitlement }, cur), colGreen, bold = true)
                 )
             )
         )
@@ -1733,21 +2030,22 @@ object PdfReportBuilders {
         // Period Account Table
         blocks.add(
             PdfSectionBlock.TableSection(
-                sectionTitle = if (isTamil) "தேர்ந்தெடுத்த கால பங்குதாரர் கணக்கு விவரம்" else "PERIOD-SCOPED PARTNER PROFIT & INVESTMENT STATEMENT",
+                sectionTitle = if (isTamil) "தேர்ந்தெடுத்த கால பங்குதாரர் கணக்கு விவரம்" else "PARTNER ACCOUNTS FOR SELECTED PERIOD",
                 subtitle = "Period: $periodLabel",
                 columns = listOf(
                     PdfColumnSpec("PARTNER & ROLE", 0.22f, PdfColumnAlign.LEFT, bold = true),
                     PdfColumnSpec("SHARE %", 0.09f, PdfColumnAlign.RIGHT),
                     PdfColumnSpec("PERIOD PROFIT", 0.14f, PdfColumnAlign.RIGHT),
-                    PdfColumnSpec("PERIOD I PAID", 0.14f, PdfColumnAlign.RIGHT),
-                    PdfColumnSpec("PERIOD WITHDRAWN", 0.14f, PdfColumnAlign.RIGHT),
-                    PdfColumnSpec("PERIOD NET CHG", 0.13f, PdfColumnAlign.RIGHT),
-                    PdfColumnSpec("ALL-TIME TO GET", 0.14f, PdfColumnAlign.RIGHT, bold = true)
+                    PdfColumnSpec("PERSONAL PAID", 0.14f, PdfColumnAlign.RIGHT),
+                    PdfColumnSpec("TAKEN", 0.14f, PdfColumnAlign.RIGHT),
+                    PdfColumnSpec("NET CHANGE", 0.13f, PdfColumnAlign.RIGHT),
+                    PdfColumnSpec("ALL-TIME REMAINING", 0.14f, PdfColumnAlign.RIGHT, bold = true)
                 ),
                 rows = targetAccounts.map { p ->
+                    val roleLabel = formatDisplayRole(p.role, isTamil, isMultiPartner)
                     PdfTableRow(
                         cells = listOf(
-                            PdfTableCell("${p.partnerName} (${p.role})", bold = true),
+                            PdfTableCell("${p.partnerName} ($roleLabel)", bold = true),
                             PdfTableCell(String.format(Locale.ENGLISH, "%.1f%%", p.profitSharePercentage)),
                             PdfTableCell(fmt(p.periodEarnedProfitShare, cur), textColor = if (p.periodEarnedProfitShare >= 0) colGreen else colRed),
                             PdfTableCell(fmt(p.periodPersonalInvestmentsIPaid, cur), textColor = colBlue),
@@ -1764,8 +2062,8 @@ object PdfReportBuilders {
         if (targetCumulative.isNotEmpty()) {
             blocks.add(
                 PdfSectionBlock.TableSection(
-                    sectionTitle = if (isTamil) "ஒட்டுமொத்த எடுப்பு தகுதி விவரம் (All-Time)" else "CUMULATIVE ALL-TIME WITHDRAWAL ENTITLEMENT BREAKDOWN",
-                    subtitle = "Invariant cumulative all-time calculation used on the Withdrawals screen",
+                    sectionTitle = if (isTamil) "அனைத்து கால மீதி விவரம்" else "ALL-TIME REMAINING BREAKDOWN",
+                    subtitle = "All-time remaining amounts stay the same even when you change the date filter.",
                     columns = listOf(
                         PdfColumnSpec("PARTNER", 0.20f, PdfColumnAlign.LEFT, bold = true),
                         PdfColumnSpec("TOTAL SHARE", 0.14f, PdfColumnAlign.RIGHT),
@@ -1885,22 +2183,22 @@ object PdfReportBuilders {
 
         blocks.add(
             PdfSectionBlock.SummaryBox(
-                title = if (isTamil) "பண சரிசெய்தல் மற்றும் தணிக்கை சுருக்கம்" else "CASH BALANCE ADJUSTMENT & AUDIT SUMMARY",
+                title = if (isTamil) "ரொக்க திருத்தங்கள் & வரலாறு" else "CASH CORRECTIONS & HISTORY SUMMARY",
                 metrics = listOf(
-                    PdfKeyValueMetric("Calculated Transaction Base Cash", fmt(calculatedBaseCash, cur), colDark, bold = true),
+                    PdfKeyValueMetric("Cash from Transactions", fmt(calculatedBaseCash, cur), colDark, bold = true),
                     PdfKeyValueMetric(
-                        "Confirmed Net Cash Adjustments",
-                        if (isVerified) fmtSigned(confirmedDeltaRupees, cur) else "Unverified (Pending Cloud Confirmation)",
+                        "Cash Corrections",
+                        if (isVerified) fmtSigned(confirmedDeltaRupees, cur) else "Cash update waiting to sync",
                         if (isVerified) colBlue else colAmber,
                         bold = true
                     ),
                     PdfKeyValueMetric(
-                        "Effective Business Cash Balance",
-                        if (isVerified) fmt(effectiveCash, cur) else "Unverified",
+                        "Available Business Cash",
+                        if (isVerified) fmt(effectiveCash, cur) else "Cash update waiting to sync",
                         if (isVerified) colGreen else colAmber,
                         bold = true
                     ),
-                    PdfKeyValueMetric("Current Revision & Audit Count", "Revision #${cashState.revision} (${sortedEdits.size} total revisions exported)", colDark)
+                    PdfKeyValueMetric("Current Revision & History Count", "Revision #${cashState.revision} (${sortedEdits.size} total revisions exported)", colDark)
                 )
             )
         )
@@ -1955,7 +2253,7 @@ object PdfReportBuilders {
                                 PdfTableCell(""),
                                 PdfTableCell(""),
                                 PdfTableCell(fmtSigned(netSumRs, cur), textColor = if (netSumRs >= 0) colGreen else colRed, bold = true),
-                                PdfTableCell(if (isVerified) fmt(effectiveCash, cur) else "Unverified", bold = true),
+                                PdfTableCell(if (isVerified) fmt(effectiveCash, cur) else "Cash update waiting to sync", bold = true),
                                 PdfTableCell("")
                             )
                         )
@@ -1972,6 +2270,370 @@ object PdfReportBuilders {
             generatedAtIstLabel = dateTimeFormat.format(Date()),
             appliedFiltersLabel = "All Confirmed Revisions (Uncapped Audit Export)",
             recordCountSummary = "${sortedEdits.size} Revision(s) | Net Adjustment: ${fmtSigned(confirmedDeltaRupees, cur)}",
+            isTamil = isTamil,
+            blocks = blocks
+        )
+    }
+
+    // =========================================================================
+    // 12. MY ACCOUNT STATEMENT PDF (Partner-Only Signed Individual Statement)
+    // =========================================================================
+    fun buildMyAccountStatementSpec(
+        snapshot: MyAccountSnapshot,
+        settings: AppSettingsEntity
+    ): PdfReportSpec {
+        val isTamil = settings.language.equals("TA", ignoreCase = true)
+        val cur = settings.currency.ifBlank { snapshot.currency.ifBlank { "₹" } }
+        val account = snapshot.signedAccount
+        val cash = snapshot.cashProjection
+        val blocks = mutableListOf<PdfSectionBlock>()
+
+        if (account != null) {
+            val metrics = mutableListOf(
+                PdfKeyValueMetric(
+                    if (isTamil) "பங்குதாரர் / பங்கு" else "Partner & Share",
+                    "${snapshot.actorName} (${snapshot.displayRole(isTamil)} · ${account.shareBadgeLabel(isTamil)})",
+                    colDark,
+                    bold = true
+                ),
+                PdfKeyValueMetric(
+                    if (isTamil) "மொத்த லாபப் பங்கு" else "Profit Share Earned",
+                    fmt(account.totalEarnedProfit, cur),
+                    colBlue,
+                    bold = true
+                ),
+                PdfKeyValueMetric(
+                    if (isTamil) "லாபப் பங்கில் எடுத்தது" else "Withdrawn from Share",
+                    fmt(account.profitTaken, cur),
+                    colAmber
+                ),
+                PdfKeyValueMetric(
+                    if (isTamil) "மீதமுள்ள லாபப் பங்கு" else "Remaining Profit Share (Signed)",
+                    fmtSigned(account.signedRemainingProfit, cur),
+                    if (account.signedRemainingProfit >= 0.0) colGreen else colRed,
+                    bold = true
+                ),
+                PdfKeyValueMetric(
+                    if (isTamil) "பெற வேண்டிய சொந்தச் செலவு" else "Personal Expenses to Receive",
+                    fmt(account.reimbursementRemaining, cur),
+                    colBlue,
+                    bold = true
+                ),
+                PdfKeyValueMetric(
+                    if (isTamil) "நிலுவை முன்பணம்" else "Outstanding Partner Advance",
+                    fmt(account.confirmedAdvanceOutstanding, cur),
+                    if (account.confirmedAdvanceOutstanding > 0.005) colRed else colMuted
+                ),
+                PdfKeyValueMetric(
+                    if (isTamil) "இப்போது பெற வேண்டிய மொத்தம்" else "Total to Get (All-Time Entitlement)",
+                    fmt(account.availableFromOwnEntitlement, cur),
+                    if (account.availableFromOwnEntitlement > 0.005) colGreen else colDark,
+                    bold = true
+                )
+            )
+            if (cash != null) {
+                metrics.add(
+                    PdfKeyValueMetric(
+                        if (isTamil) "வணிக ரொக்கம்" else "Business Cash",
+                        "${fmt(cash.authoritativeAvailableCash, cur)} (${cash.shortStatusLabel(isTamil)})",
+                        if (cash.authoritativeAvailableCash >= account.availableFromOwnEntitlement) colGreen else colAmber,
+                        bold = true
+                    )
+                )
+            }
+            blocks.add(
+                PdfSectionBlock.SummaryBox(
+                    title = if (isTamil) "எனது கணக்கு நிதிச் சுருக்கம்" else "MY ACCOUNT FINANCIAL SUMMARY (ALL-TIME)",
+                    metrics = metrics
+                )
+            )
+
+            val notices = buildList {
+                if (account.hasHistoricalExcess) {
+                    add(
+                        if (isTamil) {
+                            "வரலாற்று அதிகப்படியான எடுப்பு (${fmt(account.historicalExcessRequiringReview, cur)}): கணக்குப் பதிவில் சரிசெய்யப்பட வேண்டிய வரலாற்றுத் தொகை; தானாக உறுதிப்படுத்தப்பட்ட முன்பணமாக மாற்றப்படவில்லை."
+                        } else {
+                            "Historical excess withdrawal (${fmt(account.historicalExcessRequiringReview, cur)}) requires Partner review and is NOT automatically converted into a confirmed Partner Advance."
+                        }
+                    )
+                }
+                if (cash != null && account.availableFromOwnEntitlement > cash.authoritativeAvailableCash + 0.005) {
+                    add(
+                        if (isTamil) {
+                            "பகிரப்பட்ட வணிக ரொக்கம் (${fmt(cash.authoritativeAvailableCash, cur)}) உங்கள் உரிமையை விடக் குறைவாக உள்ளது. இப்போது அதிகபட்சம் ${fmt(cash.authoritativeAvailableCash, cur)} மட்டுமே எடுக்க முடியும்."
+                        } else {
+                            "Only ${fmt(cash.authoritativeAvailableCash, cur)} shared business cash is currently available for immediate withdrawal."
+                        }
+                    )
+                }
+            }
+            if (notices.isNotEmpty()) {
+                blocks.add(
+                    PdfSectionBlock.DisclosureBox(
+                        title = if (isTamil) "கணக்கு குறிப்புகள்" else "ACCOUNT CLARITY NOTES",
+                        lines = notices,
+                        isWarning = true
+                    )
+                )
+            }
+        }
+
+        // My Work table (deduplicated)
+        if (snapshot.workSummary.uniqueJobs.isNotEmpty()) {
+            blocks.add(
+                PdfSectionBlock.TableSection(
+                    sectionTitle = if (isTamil) "என் வேலைப் பதிவுகள்" else "MY WORK ENTRIES (DEDUPLICATED)",
+                    subtitle = "${snapshot.workSummary.uniqueJobs.size} unique work entry(s) • Total billed ${fmt(snapshot.workSummary.totalUniqueBilled, cur)}",
+                    columns = listOf(
+                        PdfColumnSpec("REF / DATE", 0.22f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("CUSTOMER", 0.22f, PdfColumnAlign.LEFT, bold = true),
+                        PdfColumnSpec("WORK & TRACTOR", 0.24f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("BILLED", 0.11f, PdfColumnAlign.RIGHT, bold = true),
+                        PdfColumnSpec("PAID", 0.11f, PdfColumnAlign.RIGHT),
+                        PdfColumnSpec("DUE", 0.10f, PdfColumnAlign.RIGHT)
+                    ),
+                    rows = snapshot.workSummary.uniqueJobs.map { job ->
+                        val ref = ReceiptReferenceFormatter.workBillRef(snapshot.workspaceId, job.id)
+                        PdfTableRow(
+                            cells = listOf(
+                                PdfTableCell("$ref • ${dateFormat.format(Date(job.startTimeMillis.takeIf { it > 0L } ?: job.createdAt))}"),
+                                PdfTableCell(job.customerName, bold = true),
+                                PdfTableCell("${job.workType} (${job.tractorLabel})"),
+                                PdfTableCell(fmt(job.totalAmount, cur), bold = true),
+                                PdfTableCell(fmt(job.amountReceived, cur), textColor = colGreen),
+                                PdfTableCell(fmt(job.pendingAmount, cur), textColor = if (job.pendingAmount > 0.005) colRed else colMuted)
+                            )
+                        )
+                    } + listOf(
+                        PdfTableRow(
+                            isTotalsRow = true,
+                            cells = listOf(
+                                PdfTableCell("TOTAL (${snapshot.workSummary.uniqueJobs.size})", bold = true),
+                                PdfTableCell(""),
+                                PdfTableCell(WorkBillingCalculator.formatDuration(snapshot.workSummary.totalDurationMinutes), bold = true),
+                                PdfTableCell(fmt(snapshot.workSummary.totalUniqueBilled, cur), bold = true),
+                                PdfTableCell(fmt(snapshot.workSummary.totalUniqueReceived, cur), textColor = colGreen, bold = true),
+                                PdfTableCell(fmt(snapshot.workSummary.totalUniquePending, cur), textColor = colRed, bold = true)
+                            )
+                        )
+                    )
+                )
+            )
+        }
+
+        // My Collections table
+        if (snapshot.collectionsSummary.paymentsCollectedByMe.isNotEmpty()) {
+            blocks.add(
+                PdfSectionBlock.TableSection(
+                    sectionTitle = if (isTamil) "நான் வசூலித்த தொகைகள்" else "MY COLLECTIONS RECEIVED",
+                    subtitle = "${snapshot.collectionsSummary.paymentsCollectedByMe.size} receipt(s) • Total ${fmt(snapshot.collectionsSummary.totalCollected, cur)}",
+                    columns = listOf(
+                        PdfColumnSpec("RECEIPT / DATE", 0.25f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("CUSTOMER", 0.26f, PdfColumnAlign.LEFT, bold = true),
+                        PdfColumnSpec("METHOD", 0.15f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("NOTES", 0.18f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("AMOUNT", 0.16f, PdfColumnAlign.RIGHT, bold = true)
+                    ),
+                    rows = snapshot.collectionsSummary.paymentsCollectedByMe.map { p ->
+                        val ref = ReceiptReferenceFormatter.paymentReceiptRef(snapshot.workspaceId, p.id)
+                        PdfTableRow(
+                            cells = listOf(
+                                PdfTableCell("$ref • ${formatTruthfulCollectionDate(p.collectedAt, p.createdAt)}"),
+                                PdfTableCell(p.customerName.ifBlank { "Customer #${p.customerId}" }, bold = true),
+                                PdfTableCell(p.paymentMethod),
+                                PdfTableCell(p.notes.ifBlank { "-" }),
+                                PdfTableCell(fmt(p.amount, cur), textColor = colGreen, bold = true)
+                            )
+                        )
+                    } + listOf(
+                        PdfTableRow(
+                            isTotalsRow = true,
+                            cells = listOf(
+                                PdfTableCell("TOTAL (${snapshot.collectionsSummary.paymentsCollectedByMe.size})", bold = true),
+                                PdfTableCell("Cash: ${fmt(snapshot.collectionsSummary.cashCollected, cur)}"),
+                                PdfTableCell("Non-Cash: ${fmt(snapshot.collectionsSummary.nonCashCollected, cur)}"),
+                                PdfTableCell(""),
+                                PdfTableCell(fmt(snapshot.collectionsSummary.totalCollected, cur), textColor = colGreen, bold = true)
+                            )
+                        )
+                    )
+                )
+            )
+        }
+
+        // My Expenses table
+        val allMyExpenses = snapshot.expensesSummary.personallyPaidByMe + snapshot.expensesSummary.businessPaidByMe
+        if (allMyExpenses.isNotEmpty()) {
+            blocks.add(
+                PdfSectionBlock.TableSection(
+                    sectionTitle = if (isTamil) "என் செலவுப் பதிவுகள்" else "MY EXPENSES (PERSONAL VS BUSINESS PAID)",
+                    subtitle = "Personal to Receive: ${fmt(snapshot.expensesSummary.totalPersonallyPaid, cur)} • Business Paid: ${fmt(snapshot.expensesSummary.totalBusinessPaid, cur)}",
+                    columns = listOf(
+                        PdfColumnSpec("DATE", 0.18f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("CATEGORY", 0.22f, PdfColumnAlign.LEFT, bold = true),
+                        PdfColumnSpec("FUNDING", 0.24f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("TRACTOR / NOTE", 0.20f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("AMOUNT", 0.16f, PdfColumnAlign.RIGHT, bold = true)
+                    ),
+                    rows = allMyExpenses.sortedByDescending { it.dateTimestamp.takeIf { ts -> ts > 0L } ?: it.createdAt }.map { e ->
+                        val isPersonal = e.paidBy.equals("I Paid", ignoreCase = true)
+                        PdfTableRow(
+                            cells = listOf(
+                                PdfTableCell(dateFormat.format(Date(e.dateTimestamp.takeIf { it > 0L } ?: e.createdAt))),
+                                PdfTableCell(e.expenseType, bold = true),
+                                PdfTableCell(
+                                    if (isPersonal) "Personal (To Receive)" else "Business Cash Paid",
+                                    textColor = if (isPersonal) colBlue else colRed
+                                ),
+                                PdfTableCell(listOfNotNull(e.tractorLabel.takeIf { it.isNotBlank() }, e.description.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "-" }),
+                                PdfTableCell(fmt(e.amount, cur), textColor = if (isPersonal) colBlue else colRed, bold = true)
+                            )
+                        )
+                    }
+                )
+            )
+        }
+
+        // My Withdrawals table
+        if (snapshot.withdrawalsSummary.receivedByMe.isNotEmpty()) {
+            blocks.add(
+                PdfSectionBlock.TableSection(
+                    sectionTitle = if (isTamil) "நான் எடுத்த தொகைகள்" else "MY WITHDRAWALS & ADVANCES",
+                    subtitle = "${snapshot.withdrawalsSummary.receivedByMe.size} withdrawal(s) • Total ${fmt(snapshot.withdrawalsSummary.totalReceivedByMe, cur)}",
+                    columns = listOf(
+                        PdfColumnSpec("DATE", 0.20f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("CATEGORY", 0.26f, PdfColumnAlign.LEFT, bold = true),
+                        PdfColumnSpec("NOTE", 0.36f, PdfColumnAlign.LEFT),
+                        PdfColumnSpec("AMOUNT", 0.18f, PdfColumnAlign.RIGHT, bold = true)
+                    ),
+                    rows = snapshot.withdrawalsSummary.receivedByMe.map { w ->
+                        PdfTableRow(
+                            cells = listOf(
+                                PdfTableCell(dateFormat.format(Date(w.timestamp.takeIf { it > 0L } ?: w.createdAt))),
+                                PdfTableCell(w.category, bold = true),
+                                PdfTableCell(w.note.ifBlank { "-" }),
+                                PdfTableCell(fmt(w.amount, cur), textColor = colAmber, bold = true)
+                            )
+                        )
+                    } + listOf(
+                        PdfTableRow(
+                            isTotalsRow = true,
+                            cells = listOf(
+                                PdfTableCell("TOTAL (${snapshot.withdrawalsSummary.receivedByMe.size})", bold = true),
+                                PdfTableCell(""),
+                                PdfTableCell(""),
+                                PdfTableCell(fmt(snapshot.withdrawalsSummary.totalReceivedByMe, cur), textColor = colAmber, bold = true)
+                            )
+                        )
+                    )
+                )
+            )
+        }
+
+        return PdfReportSpec(
+            businessName = settings.businessName.ifBlank { snapshot.businessName.ifBlank { "AIDHUNT TRAC" } },
+            businessContactLine = contactLine(settings),
+            reportTitle = if (isTamil) "எனது கணக்கு அறிக்கை — ${snapshot.actorName}" else "MY ACCOUNT STATEMENT — ${snapshot.actorName}",
+            periodLabel = if (isTamil) "முழு காலக் கணக்கு (All-Time)" else "All-Time Individual Partner Statement",
+            generatedAtIstLabel = dateTimeFormat.format(Date()),
+            appliedFiltersLabel = "${snapshot.actorName} (${snapshot.displayRole(isTamil)})",
+            recordCountSummary = "${snapshot.workSummary.uniqueJobs.size} Jobs | ${snapshot.collectionsSummary.paymentsCollectedByMe.size} Collections | ${allMyExpenses.size} Expenses | ${snapshot.withdrawalsSummary.receivedByMe.size} Withdrawals",
+            isTamil = isTamil,
+            blocks = blocks
+        )
+    }
+
+    // =========================================================================
+    // 13. MY ACTIVITY REPORT PDF (Partner & Operator Safe Personal Activity Log)
+    // =========================================================================
+    fun buildMyActivityReportSpec(
+        snapshot: MyAccountSnapshot,
+        settings: AppSettingsEntity
+    ): PdfReportSpec {
+        val isTamil = settings.language.equals("TA", ignoreCase = true)
+        val cur = settings.currency.ifBlank { snapshot.currency.ifBlank { "₹" } }
+        val blocks = mutableListOf<PdfSectionBlock>()
+
+        blocks.add(
+            PdfSectionBlock.SummaryBox(
+                title = if (isTamil) "என் செயல்பாட்டுச் சுருக்கம்" else "MY ACTIVITY REPORT SUMMARY",
+                metrics = listOf(
+                    PdfKeyValueMetric(
+                        if (isTamil) "பயனர் / பொறுப்பு" else "Member & Role",
+                        "${snapshot.actorName} (${snapshot.displayRole(isTamil)})",
+                        colDark,
+                        bold = true
+                    ),
+                    PdfKeyValueMetric(
+                        if (isTamil) "வேலைப் பதிவுகள்" else "My Work Entries (Unique)",
+                        "${snapshot.workSummary.uniqueJobs.size} jobs · ${fmt(snapshot.workSummary.totalUniqueBilled, cur)}",
+                        colBlue,
+                        bold = true
+                    ),
+                    PdfKeyValueMetric(
+                        if (isTamil) "நான் வசூலித்தது" else "Collections Recorded by Me",
+                        "${snapshot.collectionsSummary.paymentsCollectedByMe.size} receipts · ${fmt(snapshot.collectionsSummary.totalCollected, cur)}",
+                        colGreen,
+                        bold = true
+                    ),
+                    PdfKeyValueMetric(
+                        if (isTamil) "செலவுப் பதிவுகள்" else "Expenses Recorded by Me",
+                        "Business: ${fmt(snapshot.expensesSummary.totalBusinessPaid, cur)} | Personal: ${fmt(snapshot.expensesSummary.totalPersonallyPaid, cur)}",
+                        colAmber
+                    ),
+                    PdfKeyValueMetric(
+                        if (isTamil) "மொத்த செயல்பாடுகள்" else "Timeline Activities Shown",
+                        "${snapshot.activities.size} event(s) (${snapshot.categoryFilter.label(isTamil)})",
+                        colDark,
+                        bold = true
+                    )
+                )
+            )
+        )
+
+        blocks.add(
+            PdfSectionBlock.TableSection(
+                sectionTitle = if (isTamil) "செயல்பாட்டு காலவரிசை" else "CHRONOLOGICAL ACTIVITY TIMELINE",
+                subtitle = "${snapshot.activities.size} activity record(s) for ${snapshot.actorName}",
+                columns = listOf(
+                    PdfColumnSpec("DATE & TIME (IST)", 0.22f, PdfColumnAlign.LEFT),
+                    PdfColumnSpec("CATEGORY", 0.14f, PdfColumnAlign.LEFT, bold = true),
+                    PdfColumnSpec("ACTIVITY & REF", 0.26f, PdfColumnAlign.LEFT, bold = true),
+                    PdfColumnSpec("DETAILS", 0.23f, PdfColumnAlign.LEFT),
+                    PdfColumnSpec("AMOUNT", 0.15f, PdfColumnAlign.RIGHT, bold = true)
+                ),
+                rows = snapshot.activities.map { item ->
+                    val titleWithRef = if (!item.shortRef.isNullOrBlank()) "${item.title(isTamil)} (${item.shortRef})" else item.title(isTamil)
+                    PdfTableRow(
+                        cells = listOf(
+                            PdfTableCell(formatTruthfulCollectionDate(item.timestampMillis, item.timestampMillis)),
+                            PdfTableCell(item.category.label(isTamil), bold = true),
+                            PdfTableCell(titleWithRef, bold = true),
+                            PdfTableCell(item.subtitle(isTamil)),
+                            PdfTableCell(
+                                item.amount?.let { fmt(it, cur) } ?: "-",
+                                textColor = when (item.isInflow) {
+                                    true -> colGreen
+                                    false -> colAmber
+                                    null -> colDark
+                                },
+                                bold = true
+                            )
+                        )
+                    )
+                }
+            )
+        )
+
+        return PdfReportSpec(
+            businessName = settings.businessName.ifBlank { snapshot.businessName.ifBlank { "AIDHUNT TRAC" } },
+            businessContactLine = contactLine(settings),
+            reportTitle = if (isTamil) "என் செயல்பாட்டு அறிக்கை — ${snapshot.actorName}" else "MY ACTIVITY REPORT — ${snapshot.actorName}",
+            periodLabel = snapshot.dateFilter.selectionLabel(isTamil),
+            generatedAtIstLabel = dateTimeFormat.format(Date()),
+            appliedFiltersLabel = "${snapshot.actorName} (${snapshot.displayRole(isTamil)}) • Category: ${snapshot.categoryFilter.label(isTamil)}",
+            recordCountSummary = "${snapshot.activities.size} Activity Event(s)",
             isTamil = isTamil,
             blocks = blocks
         )

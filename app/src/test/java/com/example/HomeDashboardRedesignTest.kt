@@ -141,7 +141,7 @@ class HomeDashboardRedesignTest {
         }
 
         compose.onNodeWithText("Dr. Arumugam Radhakrishnan Swaminathan").assertIsDisplayed()
-        compose.onNodeWithText("₹125,000").assertIsDisplayed()
+        compose.onNodeWithText("₹1,25,000").assertIsDisplayed()
         compose.onNodeWithTag("job_item_102").assertIsDisplayed()
     }
 

@@ -29,54 +29,111 @@ sealed class OpeningBalanceBasis {
     data class VerifiedBaseline(val openingCash: Double) : OpeningBalanceBasis()
 }
 
+/**
+ * Dated physical cash confirmation reference point for reporting reconciliation.
+ * Only shared, server-authorized confirmations ([isSharedAuthoritative] == true)
+ * may establish Opening or Closing Cash in shared business financial reports.
+ * Device-local confirmations MUST NEVER silently verify shared reports.
+ */
+data class DatedCashConfirmation(
+    val confirmationId: String,
+    val workspaceId: String,
+    val confirmedAmountPaise: Long,
+    val effectiveAtMillis: Long,
+    val confirmedByUid: String = "",
+    val confirmedByName: String = "",
+    val includedAdjustmentRevision: Long = 0L,
+    val isSharedAuthoritative: Boolean = false,
+    val note: String = ""
+) {
+    val confirmedAmountRupees: Double get() = confirmedAmountPaise / 100.0
+}
+
 enum class UnverifiedCashReason(val labelEn: String, val labelTa: String) {
     UNKNOWN_OPENING_BALANCE(
-        "Opening cash balance is unverified because no confirmed historical opening baseline exists.",
-        "உறுதிப்படுத்தப்பட்ட தொடக்க கையிருப்பு ஆதாரம் இல்லாததால் தொடக்க இருப்பு சரிபார்க்கப்படவில்லை."
+        "Starting cash was not recorded earlier, so only recorded cash movement for this period is shown.",
+        "முந்தைய தொடக்க ரொக்கம் பதிவு செய்யப்படாததால் இந்தக் கால பண நகர்வு மட்டும் காட்டப்படுகிறது."
     ),
     UNDATED_LEGACY_RECEIPTS(
-        "Undated legacy job receipts exist without recorded collection dates and cannot be assigned to a specific period.",
-        "வசூல் தேதி இல்லாத பழைய வரவுகள் உள்ளதால் அவை குறிப்பிட்ட காலத்திற்கு சேர்க்கப்படவில்லை."
+        "Some older receipts do not have a date, so they are included only in All-Time totals.",
+        "சில பழைய வரவுகளில் தேதி இல்லாததால் அவை மொத்த கணக்கில் மட்டும் சேர்க்கப்பட்டுள்ளன."
     ),
     UNDATED_TRANSACTIONS(
-        "One or more receipts, expenses, or withdrawals are missing transaction dates.",
-        "தேதி இல்லாத வரவுகள், செலவுகள் அல்லது எடுப்புகள் உள்ளன."
+        "Some older receipts, expenses, or withdrawals do not have a recorded date.",
+        "சில பழைய வரவு, செலவு அல்லது எடுப்புப் பதிவுகளில் தேதி இல்லை."
     ),
     AMBIGUOUS_ALLOCATIONS(
-        "One or more split payment allocations failed validation and require review.",
-        "பிரித்த வரவு ஒதுக்கீடுகளில் சரிபார்ப்பு தேவை உள்ளது."
+        "A split customer payment needs checking.",
+        "பிரித்த வசூல் பதிவில் சரிபார்ப்பு தேவை உள்ளது."
     ),
     PENDING_SYNC_OPERATIONS(
-        "Unsynced or pending operations exist and are excluded from confirmed cash totals until synced.",
-        "ஒத்திசைவு நிலுவையில் உள்ள பதிவுகள் உறுதிப்படுத்தப்பட்ட கணக்கில் சேர்க்கப்படவில்லை."
+        "Some recent records have not synced yet and will be included once synced.",
+        "சில புதிய பதிவுகள் இன்னும் ஒத்திசைக்கப்படவில்லை; ஒத்திசைந்ததும் கணக்கில் சேரும்."
     ),
     REJECTED_OPERATIONS_NEED_REVIEW(
-        "Rejected operations exist in the sync queue and require review.",
-        "நிராகரிக்கப்பட்ட செயல்பாடுகள் ஒத்திசைவு வரிசையில் ஆய்வுக்காக உள்ளன."
+        "Some sync items need checking before totals can be fully confirmed.",
+        "சில ஒத்திசைவு பதிவுகள் சரிபார்ப்புக்காக உள்ளன."
     ),
     CASH_ADJUSTMENTS_UNCONFIRMED(
-        "Cloud cash balance adjustments are offline, pending write, or unconfirmed.",
-        "மேகக்கணி பண சரிசெய்தல்கள் இன்னும் உறுதிப்படுத்தப்படவில்லை."
+        "Cash update is waiting to sync with the cloud.",
+        "பண புதுப்பிப்பு மேகத்துடன் ஒத்திசைவுக்காக காத்திருக்கிறது."
     ),
     STAGE3_FINANCING_UNSYNCED(
-        "Historical loan or settlement cash records contain unsynced or pending items.",
-        "கடன் அல்லது தீர்வு பணப் பதிவுகளில் ஒத்திசைக்கப்படாதவை உள்ளன."
+        "Some loan or repayment records have not synced yet.",
+        "சில கடன் அல்லது திருப்பிச் செலுத்தல் பதிவுகள் இன்னும் ஒத்திசைக்கப்படவில்லை."
+    ),
+    BACKDATED_CHANGE_AFTER_CONFIRMATION(
+        "A backdated entry was recorded after the last cash confirmation, so cash needs to be re-checked.",
+        "கடைசி ரொக்க உறுதிப்படுத்தலுக்குப் பிறகு பழைய தேதியில் பதிவு சேர்க்கப்பட்டுள்ளதால் மறுசரிபார்ப்பு தேவை."
     );
 
     fun label(isTamil: Boolean): String = if (isTamil) labelTa else labelEn
 }
 
 sealed class CashBalanceStatus {
-    data class Verified(val amount: Double) : CashBalanceStatus()
+    data class Verified(
+        val amount: Double,
+        override val isReconstructed: Boolean = false,
+        val referenceTimestampMillis: Long? = null
+    ) : CashBalanceStatus()
+
+    /**
+     * Automatic running cash balance calculated from saved synchronized
+     * transactions (including historical Old Entry work/collections, expenses,
+     * withdrawals, financing cash flows, and cloud cash adjustments), without
+     * requiring a compulsory physical drawer confirmation. Distinct from [Verified].
+     */
+    data class Recorded(
+        val amount: Double,
+        val includesPrePeriodHistory: Boolean = false,
+        val includesAdjustmentsCount: Int = 0
+    ) : CashBalanceStatus()
+
     data class Unverified(val reasons: List<UnverifiedCashReason>) : CashBalanceStatus()
 
     val isVerified: Boolean get() = this is Verified
+    val isRecorded: Boolean get() = this is Recorded
+    val hasCalculatedAmount: Boolean get() = this is Verified || this is Recorded
+    open val isReconstructed: Boolean get() = false
     val verifiedAmountOrNull: Double? get() = (this as? Verified)?.amount
+    val resolvedAmountOrNull: Double?
+        get() = when (this) {
+            is Verified -> amount
+            is Recorded -> amount
+            is Unverified -> null
+        }
 
     fun displayText(isTamil: Boolean, formatMoney: (Double) -> String): String = when (this) {
         is Verified -> formatMoney(amount)
+        is Recorded -> formatMoney(amount)
         is Unverified -> if (isTamil) "சரிபார்க்கப்படவில்லை" else "Unverified"
     }
+
+    fun plainDisplayText(
+        isTamil: Boolean,
+        formatMoney: (Double) -> String,
+        isClosing: Boolean = false
+    ): String = com.example.ui.util.PlainCashStatusFormatter.shortLabel(this, isTamil, formatMoney, isClosing)
 }
 
 data class ReportFilterCriteria(
@@ -428,7 +485,10 @@ data class BalanceSheetPeriodBucket(
     val withdrawalsTotal: Double,
     val cashOnlyNet: Double,
     val totalOperatingNet: Double,
-    val netCashMovement: Double
+    val netCashMovement: Double,
+    val workRows: List<WorkBilledScheduleRow> = emptyList(),
+    val collectionRows: List<CollectionScheduleRow> = emptyList(),
+    val expenseRows: List<ExpenseScheduleRow> = emptyList()
 ) {
     fun title(isTamil: Boolean): String = if (isTamil) titleTa else titleEn
 }
@@ -452,7 +512,10 @@ data class BalanceSheetSnapshot(
     val buckets: List<BalanceSheetPeriodBucket>,
     val profitability: OperatingProfitSummary,
     val cashReconciliation: CashReconciliationSummary,
-    val disclosure: DataCompletenessDisclosure
+    val disclosure: DataCompletenessDisclosure,
+    val workSummary: WorkBilledSummary = WorkBilledSummary(),
+    val collectionSummary: CollectionSummary = CollectionSummary(),
+    val expenseSummary: ExpenseSummary = ExpenseSummary()
 )
 
 data class ReportingSnapshotInput(
@@ -478,6 +541,7 @@ data class ReportingSnapshotInput(
     val borrowingRequests: List<BorrowingRequestEntity> = emptyList(),
     val settlementObligations: List<SettlementObligationEntity> = emptyList(),
     val openingBalanceBasis: OpeningBalanceBasis = OpeningBalanceBasis.Unknown,
+    val cashConfirmations: List<DatedCashConfirmation> = emptyList(),
     val reservedCash: Double = 0.0
 )
 

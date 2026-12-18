@@ -21,8 +21,8 @@ android {
     applicationId = "com.aistudio.aidhunttrac.cedlir"
     minSdk = 24
     targetSdk = 36
-    versionCode = 19
-    versionName = "1.0.18"
+    versionCode = 20
+    versionName = "1.0.19"
 
     buildConfigField("boolean", "OWNER_ACTIVITY_PUSH", "false")
     buildConfigField("boolean", "DEVICE_TEST", "false")
@@ -36,6 +36,15 @@ android {
 
   // Release credentials stay outside source; debug/test variants use Android's debug key.
   signingConfigs {
+    getByName("debug") {
+      val localDebugKeystore = rootProject.file("debug.keystore")
+      if (localDebugKeystore.isFile) {
+        storeFile = localDebugKeystore
+        storePassword = "android"
+        keyAlias = "androiddebugkey"
+        keyPassword = "android"
+      }
+    }
     create("release") {
       val credentialsFile = rootProject.file(
         providers.gradleProperty("releaseSigningProperties").orElse("keystore.properties").get()

@@ -24,6 +24,11 @@ class LedgerUiTestApplication : android.app.Application() {
         super.onCreate()
         shadowOf(packageManager).addActivityIfNotPresent(
             android.content.ComponentName(this, androidx.activity.ComponentActivity::class.java))
+        com.google.firebase.FirebaseApp.getApps(this).toList().forEach { app ->
+            if (app.options.projectId != com.example.data.firebase.FirebaseEnvironment.DEMO_PROJECT) {
+                runCatching { app.delete() }
+            }
+        }
         if (com.google.firebase.FirebaseApp.getApps(this).isEmpty()) {
             com.google.firebase.FirebaseApp.initializeApp(
                 this,

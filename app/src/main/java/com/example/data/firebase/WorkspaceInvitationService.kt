@@ -109,7 +109,18 @@ class WorkspaceInvitationService {
                     if (primaryAuth.currentUser?.uid == ownerAtBegin) { verifiedCredential = credential; onVerified() }
 
                 }
-                override fun onVerificationFailed(error: FirebaseException) { onError(error.message ?: "Unable to send invitation OTP") }
+                override fun onVerificationFailed(error: FirebaseException) {
+                    val errorCode = (error as? com.google.firebase.auth.FirebaseAuthException)?.errorCode
+                    val raw = error.message.orEmpty()
+                    val friendly = when {
+                        FirebaseAuthService.isWebVerificationCanceled(errorCode, raw) ->
+                            "Verification was canceled. Please complete the security check to send the invitation OTP."
+                        FirebaseAuthService.isAppVerificationError(errorCode, raw) ->
+                            "App verification did not complete. Please retry and finish the security check."
+                        else -> raw.ifBlank { "Unable to send invitation OTP" }
+                    }
+                    onError(friendly)
+                }
                 override fun onCodeSent(id: String, token: PhoneAuthProvider.ForceResendingToken) { verificationId = id; onCodeSent() }
             }).build()
         PhoneAuthProvider.verifyPhoneNumber(options)

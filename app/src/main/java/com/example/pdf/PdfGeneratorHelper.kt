@@ -37,6 +37,7 @@ import com.example.data.reporting.CustomerDuesSnapshot
 import com.example.data.reporting.ExpensesReportSnapshot
 import com.example.data.reporting.MonthlyBusinessStatementSnapshot
 import com.example.data.reporting.WithdrawalsReportSnapshot
+import com.example.ui.screens.account.MyAccountSnapshot
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -97,6 +98,48 @@ object PdfGeneratorHelper {
             status = member?.optString("status").orEmpty(),
             recordWorkspaces = recordWorkspaces
         )
+        if (!permitted) {
+            runCatching {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    Toast.makeText(context, "PDF export requires authorized workspace access", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return false
+        }
+        return true
+    }
+
+    private fun checkOwnActivityExportAllowed(
+        context: Context,
+        settings: AppSettingsEntity,
+        snapshot: MyAccountSnapshot
+    ): Boolean {
+        val firebaseActor = runCatching {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        }.getOrNull()
+        val actor = firebaseActor?.takeIf { it.isNotBlank() } ?: testActorUidOverride.orEmpty()
+        val verified = context.getSharedPreferences("verified_workspace_session", Context.MODE_PRIVATE)
+        val ws = verified.getString("workspaceId", "").orEmpty()
+        val verifiedUid = verified.getString("uid", "").orEmpty()
+        val membersJson = verified.getString("members", "[]").orEmpty()
+        val members = runCatching { org.json.JSONArray(membersJson) }.getOrNull() ?: org.json.JSONArray()
+        val member = (0 until members.length()).mapNotNull { members.optJSONObject(it) }.firstOrNull {
+            it.optString("uid") == actor && it.optString("workspaceId") == ws
+        }
+        val role = com.example.data.auth.RoleUtils.normalizeRole(member?.optString("role").orEmpty())
+        val status = member?.optString("status").orEmpty()
+        val permitted = actor.isNotBlank() &&
+            actor == verifiedUid &&
+            actor == snapshot.actorUid &&
+            ws.isNotBlank() &&
+            ws == settings.workspaceId &&
+            ws == snapshot.workspaceId &&
+            status.equals("ACTIVE", ignoreCase = true) &&
+            role in setOf(
+                com.example.data.auth.RoleUtils.ROLE_OWNER,
+                com.example.data.auth.RoleUtils.ROLE_PARTNER,
+                com.example.data.auth.RoleUtils.ROLE_OPERATOR
+            )
         if (!permitted) {
             runCatching {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -693,6 +736,57 @@ object PdfGeneratorHelper {
         )
     }
 
+    /**
+     * Generates the authenticated Partner's individual My Account Statement PDF.
+     * Strictly blocked for Operators and cross-workspace access.
+     */
+    fun generateMyAccountStatementPdf(
+        context: Context,
+        settings: AppSettingsEntity,
+        snapshot: MyAccountSnapshot,
+        previewBitmapsOut: MutableList<Bitmap>? = null
+    ): File? {
+        if (!snapshot.canExportPartnerFinancialReports) return null
+        if (!checkPdfExportAllowed(context, settings, listOf(snapshot.workspaceId))) return null
+        if (snapshot.workspaceId != settings.workspaceId) return null
+
+        val spec = PdfReportBuilders.buildMyAccountStatementSpec(
+            snapshot = snapshot,
+            settings = settings
+        )
+        val cleanName = snapshot.actorName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Partner" }
+        return renderSpecToFile(
+            context = context,
+            spec = spec,
+            filename = "My_Account_Statement_${cleanName}_${System.currentTimeMillis()}.pdf",
+            previewBitmapsOut = previewBitmapsOut
+        )
+    }
+
+    /**
+     * Generates the authenticated member's own My Activity Report PDF (safe for both Partners and Operators).
+     * Operator exports contain only personal work, collection, and expense activities — never Partner profit or shared cash.
+     */
+    fun generateMyActivityReportPdf(
+        context: Context,
+        settings: AppSettingsEntity,
+        snapshot: MyAccountSnapshot,
+        previewBitmapsOut: MutableList<Bitmap>? = null
+    ): File? {
+        if (!checkOwnActivityExportAllowed(context, settings, snapshot)) return null
+        val spec = PdfReportBuilders.buildMyActivityReportSpec(
+            snapshot = snapshot,
+            settings = settings
+        )
+        val cleanName = snapshot.actorName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Member" }
+        return renderSpecToFile(
+            context = context,
+            spec = spec,
+            filename = "My_Activity_Report_${cleanName}_${System.currentTimeMillis()}.pdf",
+            previewBitmapsOut = previewBitmapsOut
+        )
+    }
+
     private fun savePdfToFile(context: Context, document: PdfDocument, filename: String): File? {
         val dir = File(context.cacheDir, "reports")
         if (!dir.exists()) dir.mkdirs()
@@ -999,5 +1093,6 @@ data class BalanceSheetRow(
     val periodLabel: String,
     val sales: Double,
     val expenses: Double,
-    val balance: Double
+    val balance: Double,
+    val workBilled: Double = 0.0
 )

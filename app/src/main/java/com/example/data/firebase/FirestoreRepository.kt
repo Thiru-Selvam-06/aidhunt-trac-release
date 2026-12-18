@@ -48,7 +48,8 @@ class FirestoreRepository(
 
     private val db: FirebaseFirestore? by lazy {
         try {
-            val app = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context)
+            val app = FirebaseApp.getApps(context).firstOrNull()
+                ?: if (FirebaseEnvironment.isRobolectricUnitTest()) null else FirebaseApp.initializeApp(context)
             if (app == null) {
                 Log.w(TAG, "FirebaseApp is not configured for this build variant; Firestore is unavailable.")
                 return@lazy null
@@ -755,24 +756,24 @@ class FirestoreRepository(
                             onFinancialStateUpdated(confirmedCash, reservedCash, confirmedBank, workspaceId)
                         }
                     })
-                val notificationsQuery = if (workspaceId in ownerWorkspaceIds) {
-                    wsRef.collection("notifications")
-                } else {
-                    wsRef.collection("notifications").whereEqualTo("recipientUid", currentUid)
-                }
-                regList.add(notificationsQuery
-                    .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
-                        if (!hasCurrentRegistration()) return@addSnapshotListener
-                        if (error != null) { Log.w(TAG, "Notifications listener notice: ${error.message}"); return@addSnapshotListener }
-                        if (snapshot != null && authoritativeLedgerSnapshot(snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())) {
-                            val list = snapshot.documents.mapNotNull { doc ->
-                                doc.data?.let { notificationFromFirestoreMap(it, fallbackId = doc.id, fallbackWorkspaceId = workspaceId) }
+                if (workspaceId in ownerWorkspaceIds) {
+                    regList.add(
+                        wsRef.collection("notifications")
+                            .addSnapshotListener(com.google.firebase.firestore.MetadataChanges.INCLUDE) { snapshot, error ->
+                                if (!hasCurrentRegistration()) return@addSnapshotListener
+                                if (error != null) { Log.w(TAG, "Notifications listener notice: ${error.message}"); return@addSnapshotListener }
+                                if (snapshot != null && authoritativeLedgerSnapshot(snapshot.metadata.isFromCache, snapshot.metadata.hasPendingWrites())) {
+                                    val list = snapshot.documents.mapNotNull { doc ->
+                                        doc.data?.let { notificationFromFirestoreMap(it, fallbackId = doc.id, fallbackWorkspaceId = workspaceId) }
+                                    }
+                                    onNotificationsUpdated(list, workspaceId)
+                                    if (snapshot.documentChanges.isNotEmpty()) {
+                                        onOwnerLedgerChanged(workspaceId)
+                                    }
+                                }
                             }
-                            onNotificationsUpdated(list, workspaceId)
-                            if (workspaceId in ownerWorkspaceIds && snapshot.documentChanges.isNotEmpty())
-                                onOwnerLedgerChanged(workspaceId)
-                        }
-                    })
+                    )
+                }
             }
 
             Log.d(TAG, "All Firestore snapshot listeners started for workspace: $workspaceId")

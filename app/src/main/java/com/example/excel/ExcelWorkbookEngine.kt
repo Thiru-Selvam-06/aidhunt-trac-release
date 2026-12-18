@@ -381,7 +381,7 @@ object ExcelWorkbookEngine {
 
         // Custom Number Formats
         append("""<numFmts count="5">""")
-        append("""<numFmt numFmtId="$NUMFMT_CURRENCY_INR" formatCode="&#8377;#,##0.00;&#8377;-#,##0.00;&#8377;0.00"/>""")
+        append("""<numFmt numFmtId="$NUMFMT_CURRENCY_INR" formatCode="[&gt;=10000000]&#8377;##\,##\,##\,##0.00;[&gt;=100000]&#8377;##\,##\,##0.00;&#8377;#,##0.00"/>""")
         append("""<numFmt numFmtId="$NUMFMT_DATE_IST" formatCode="dd-mmm-yyyy"/>""")
         append("""<numFmt numFmtId="$NUMFMT_DATETIME_IST" formatCode="dd-mmm-yyyy hh:mm AM/PM"/>""")
         append("""<numFmt numFmtId="$NUMFMT_PERCENT" formatCode="0.0%"/>""")
@@ -537,8 +537,14 @@ object ExcelWorkbookEngine {
                                 val bd = roundToPaisa(st.amount)
                                 sb.append("""<c r="$cellRef" s="$style" t="n"><v>${bd.toPlainString()}</v></c>""")
                             }
+                            is CashBalanceStatus.Recorded -> {
+                                numericCount++
+                                val style = if (cell.bold) STYLE_CURRENCY_BOLD else STYLE_CURRENCY
+                                val bd = roundToPaisa(st.amount)
+                                sb.append("""<c r="$cellRef" s="$style" t="n"><v>${bd.toPlainString()}</v></c>""")
+                            }
                             is CashBalanceStatus.Unverified -> {
-                                val text = st.displayText(cell.isTamil) { "₹$it" }
+                                val text = st.plainDisplayText(cell.isTamil, { "₹$it" }, isClosing = cell.isClosing)
                                 val safeText = sanitizeFormulaInjection(text)
                                 sb.append("""<c r="$cellRef" s="$STYLE_DISCLOSURE_WARNING" t="inlineStr"><is><t xml:space="preserve">${escapeXml(safeText)}</t></is></c>""")
                             }
@@ -814,7 +820,8 @@ sealed class ExcelCell {
     data class CashStatus(
         val status: CashBalanceStatus,
         val bold: Boolean = true,
-        val isTamil: Boolean = false
+        val isTamil: Boolean = false,
+        val isClosing: Boolean = false
     ) : ExcelCell()
     data class IstDate(
         val epochMillis: Long,

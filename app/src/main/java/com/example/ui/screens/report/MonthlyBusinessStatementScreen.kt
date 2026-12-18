@@ -253,16 +253,17 @@ fun MonthlyBusinessStatementScreen(
                                 ) {
                                     Icon(
                                         imageVector = Icons.Default.PictureAsPdf,
-                                        contentDescription = "PDF",
+                                        contentDescription = "Export PDF or Excel",
                                         tint = Color(0xFFDC2626),
                                         modifier = Modifier.size(15.dp)
                                     )
                                     Spacer(modifier = Modifier.width(5.dp))
                                     Text(
-                                        text = if (isTamil) "PDF அறிக்கை" else "Export PDF",
+                                        text = "PDF / Excel",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF0F172A)
+                                        color = Color(0xFF0F172A),
+                                        maxLines = 1
                                     )
                                 }
                                 Surface(

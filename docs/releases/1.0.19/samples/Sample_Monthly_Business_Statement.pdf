@@ -1,0 +1,106 @@
+%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [ 4 0 R 6 0 R ] /Count 2 >> endobj
+3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >> endobj
+5 0 obj << /Length 4134 >>
+stream
+BT /F1 9 Tf 28 800 Td
+(AIDHUNT Trac Demo Farm Services) Tj 0 -12 Td
+(MONTHLY BUSINESS STATEMENT & RECONCILIATION REPORT) Tj 0 -12 Td
+(Period: November 2026) Tj 0 -12 Td
+(Generated: 12 Dec 2026, 07:47 PM IST) Tj 0 -12 Td
+(Filters: Period: November 2026 • All Partners \(Whole Business\)) Tj 0 -12 Td
+(1 Jobs | 2 Receipts | 2 Expenses | 1 Withdrawals \(6 records\)) Tj 0 -12 Td
+(EXECUTIVE PROFITABILITY SUMMARY \(DUAL OPERATING NET\)) Tj 0 -12 Td
+(Work Billed \(by Actual Work Date\): ₹7,500.00) Tj 0 -12 Td
+(Collections Received \(by Receipt Date\): ₹8,500.00) Tj 0 -12 Td
+(Business Paid Expenses \(Reduces Cash\): ₹1,500.00) Tj 0 -12 Td
+(Partner Personal Expenses \(I Paid - Non-Cash\): ₹900.00) Tj 0 -12 Td
+(Total Operating Expenses \(All Funding Sources\): ₹2,400.00) Tj 0 -12 Td
+(Cash-Only Operating Net \(Collections - Business Paid\): ₹3,000.00) Tj 0 -12 Td
+(Total Operating Net \(Collections - All Operating Expenses\): ₹6,100.00) Tj 0 -12 Td
+(Accrual Operating Net \(Work Billed - All Expenses\): ₹5,100.00) Tj 0 -12 Td
+(BUSINESS CASH RECONCILIATION & VERIFICATION STATUS) Tj 0 -12 Td
+(Opening Cash Balance: Unverified) Tj 0 -12 Td
+(+ Verified Cash Collections Inflow: ₹4,500.00) Tj 0 -12 Td
+(- Business Paid Cash Expenses Outflow: ₹1,500.00) Tj 0 -12 Td
+(- Verified Partner Withdrawals Outflow: ₹1,000.00) Tj 0 -12 Td
+(± Confirmed Cash Balance Adjustments \(1\): +₹250.00) Tj 0 -12 Td
+(Verified Net Cash Movement in Period: +₹2,250.00) Tj 0 -12 Td
+(Closing Cash Balance: Unverified) Tj 0 -12 Td
+(Non-Cash / UPI Collections \(Tracked Separately\): ₹4,000.00) Tj 0 -12 Td
+(WORK, COLLECTIONS ATTRIBUTION, EXPENSE FUNDING & RECEIVABLES) Tj 0 -12 Td
+(Total Jobs & Tractor Hours: 1 jobs • 5.00 hrs \(300 mins\)) Tj 0 -12 Td
+(Period Work Unpaid \(as of Period End\): ₹3,000.00) Tj 0 -12 Td
+(Collections for Current Period Work: ₹4,500.00) Tj 0 -12 Td
+(Collections for Prior Period Customer Dues: ₹4,000.00) Tj 0 -12 Td
+(Cash vs Non-Cash Receipts \(2\): Cash: ₹4,500.00 | Non-Cash: ₹4,000.00) Tj 0 -12 Td
+(Expenses: Business Paid vs I Paid: Biz: ₹1,500.00 | I Paid: ₹900.00) Tj 0 -12 Td
+(Expenses: Loan Funded / Unspecified: Loan: ₹0.00 | Unspec: ₹0.00) Tj 0 -12 Td
+(Live Total Customer Dues \(All-Time\): ₹3,000.00 \(1 accounts\)) Tj 0 -12 Td
+(DATA COMPLETENESS & RECONCILIATION DISCLOSURES) Tj 0 -12 Td
+(• Timezone: IST \(Asia/Kolkata\)) Tj 0 -12 Td
+(• Period: November 2026) Tj 0 -12 Td
+(• Work Billed is grouped by actual work date; Collections are grouped by actual collection date.) Tj 0 -12 Td
+(• Personally funded \(I Paid\) expenses reduce Total Operating Net without directly reducing Business Cash.) Tj 0 -12 Td
+(• Non-cash \(UPI/Bank/Cheque\) receipts represent period collections; bank closing balance is not reconstructed.) Tj 0 -12 Td
+(• Opening cash balance is unverified because no confirmed historical opening baseline exists.) Tj 0 -12 Td
+(PARTNER PERIOD PROFIT SHARE VS CUMULATIVE ALL-TIME ENTITLEMENT) Tj 0 -12 Td
+(Period Distributable Profit: ₹6,100.00 • Period filters never alter cumulative all-time withdrawal eligibility.) Tj 0 -12 Td
+(PARTNER & ROLE | SHARE % | PERIOD PROFIT | PERIOD I PAID | PERIOD WITHDRAWN | PERIOD NET CHG | ALL-TIME TO GET) Tj 0 -12 Td
+(Thiru Selvam \(Owner\) | 50.0% | ₹3,050.00 | ₹0.00 | ₹1,000.00 | +₹2,050.00 | ₹2,050.00) Tj 0 -12 Td
+(Partner Arjun \(Partner\) | 50.0% | ₹3,050.00 | ₹900.00 | ₹0.00 | +₹3,950.00 | ₹3,950.00) Tj 0 -12 Td
+(TOTAL \(2 Partners\) | 100.0% | ₹6,100.00 | ₹900.00 | ₹1,000.00 | +₹6,000.00 | ₹6,000.00) Tj 0 -12 Td
+(OPERATING EXPENSES BY CATEGORY) Tj 0 -12 Td
+(Includes Business Paid, Partner Personal \(I Paid\), and Loan Funded operating expenses) Tj 0 -12 Td
+(EXPENSE CATEGORY | ENTRIES | GROSS CHARGED | REFUNDS | NET EXPENSE) Tj 0 -12 Td
+(Diesel | 1 | ₹1,500.00 | ₹0.00 | ₹1,500.00) Tj 0 -12 Td
+(Maintenance | 1 | ₹900.00 | ₹0.00 | ₹900.00) Tj 0 -12 Td
+(TOTAL OPERATING EXPENSES | 2 | ₹2,400.00 | ₹0.00 | ₹2,400.00) Tj 0 -12 Td
+(Page 1 of 2) Tj 0 -12 Td
+(Generated via AIDHUNT Trac • Confirmed Financial Projection) Tj 0 -12 Td
+ET
+
+endstream
+endobj
+6 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >> endobj
+7 0 obj << /Length 2526 >>
+stream
+BT /F1 9 Tf 28 800 Td
+(AIDHUNT Trac Demo Farm Services — MONTHLY BUSINESS STATEMENT & RECONCILIATION REPORT) Tj 0 -12 Td
+(November 2026 • 1 Jobs | 2 Receipts | 2 Expenses | 1 Withdrawals \(6 records\) • Page 2 of 2) Tj 0 -12 Td
+(WORK BILLED SCHEDULE \(BY ACTUAL WORK DATE\)) Tj 0 -12 Td
+(1 confirmed jobs in selected period) Tj 0 -12 Td
+(JOB # / DATE | CUSTOMER | WORK & TRACTOR | DURATION | BILLED | PAID | DUE) Tj 0 -12 Td
+(#201 • 10 Nov 2026 | Senthil Gounder | Cultivator \(Swaraj 744 • Thiru Selvam\) | 5h | ₹7,500.00 | ₹4,500.00 | ₹3,000.00) Tj 0 -12 Td
+(TOTAL \(1 Jobs\) |  |  | 5h | ₹7,500.00 | ₹4,500.00 | ₹3,000.00) Tj 0 -12 Td
+(COLLECTIONS SCHEDULE \(BY ACTUAL RECEIPT DATE\)) Tj 0 -12 Td
+(2 confirmed receipts in selected period) Tj 0 -12 Td
+(RECEIPT / DATE | CUSTOMER | METHOD | COLLECTOR & JOB | PERIOD WORK | AMOUNT) Tj 0 -12 Td
+(R#301 • 10 Nov 2026 | Senthil Gounder | Cash | Thiru Selvam \(Jobs: #201\) | ₹4,500.00 | ₹4,500.00) Tj 0 -12 Td
+(R#302 • 12 Nov 2026 | Meenakshi Farms | UPI | Partner Arjun \(Jobs: #202\) | Prior: ₹4,000.00 | ₹4,000.00) Tj 0 -12 Td
+(TOTAL \(2 Receipts\) |  | Cash: ₹4,500.00 | Non-Cash: ₹4,000.00 | Prior: ₹4,000.00 | ₹8,500.00) Tj 0 -12 Td
+(OPERATING EXPENSES SCHEDULE \(WITH FUNDING SOURCE\)) Tj 0 -12 Td
+(2 confirmed expense entries in selected period) Tj 0 -12 Td
+(EXP # / DATE | CATEGORY | FUNDING SOURCE | TRACTOR / PAID BY | NOTES | AMOUNT) Tj 0 -12 Td
+(#401 • 10 Nov 2026 | Diesel | Business Paid | Swaraj 744 • Thiru Selvam | Diesel fill | ₹1,500.00) Tj 0 -12 Td
+(#402 • 12 Nov 2026 | Maintenance | I Paid \(Partner Arjun\) | Mahindra 575 • Partner Arjun | Filter service | ₹900.00) Tj 0 -12 Td
+(TOTAL \(2 Expenses\) |  | Biz: ₹1,500.00 | I Paid: ₹900.00 |  | ₹2,400.00) Tj 0 -12 Td
+(PARTNER WITHDRAWALS SCHEDULE) Tj 0 -12 Td
+(1 confirmed withdrawals in selected period) Tj 0 -12 Td
+(WD # / DATE | PARTNER | CATEGORY | NOTE | AMOUNT) Tj 0 -12 Td
+(#501 • 12 Nov 2026 | Thiru Selvam | Share | Monthly share withdrawal | ₹1,000.00) Tj 0 -12 Td
+(TOTAL \(1 Withdrawals\) |  |  |  | ₹1,000.00) Tj 0 -12 Td
+(CONFIRMED CASH BALANCE ADJUSTMENTS IN PERIOD) Tj 0 -12 Td
+(1 confirmed cloud revision\(s\)) Tj 0 -12 Td
+(REV / DATE | ACTOR | BEFORE | DELTA | AFTER | REASON) Tj 0 -12 Td
+(Rev #1 • 10 Nov 2026 | Thiru Selvam | ₹1,000.00 | +₹250.00 | ₹1,250.00 | Opening petty cash reconciliation) Tj 0 -12 Td
+(Page 2 of 2) Tj 0 -12 Td
+(Generated via AIDHUNT Trac • Confirmed Financial Projection) Tj 0 -12 Td
+ET
+
+endstream
+endobj
+trailer << /Root 1 0 R >>
+%%EOF

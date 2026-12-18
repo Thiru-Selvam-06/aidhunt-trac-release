@@ -363,16 +363,17 @@ fun WithdrawalTab(
                 ) {
                     Icon(
                         Icons.Default.PictureAsPdf,
-                        contentDescription = null,
+                        contentDescription = "Export PDF or Excel",
                         tint = Color(0xFFDC2626),
                         modifier = Modifier.size(18.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (isTamil) "PDF அறிக்கை" else "PDF Report",
+                        text = "PDF / Excel",
                         color = Color(0xFF0F172A),
                         fontWeight = FontWeight.Bold,
-                        fontSize = 13.5.sp
+                        fontSize = 13.5.sp,
+                        maxLines = 1
                     )
                 }
             }
@@ -835,35 +836,30 @@ fun WithdrawalTab(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                    verticalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
+                    Text(
+                        text = if (isTamil) "பங்குதாரர் பங்கு & முதலீடு" else "Partner Share & Investment",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color(0xFF0F172A)
+                    )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
-                        Text(
-                            text = if (isTamil) "பங்குதாரர் பங்கு & முதலீடு" else "Partner Share & Investment",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = Color(0xFF0F172A)
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF0B532E)))
-                                Text(text = if (isTamil) "எடுக்கப்பட்டது" else "Taken", fontSize = 10.sp, color = Color(0xFF475569))
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF86EFAC)))
-                                Text(text = if (isTamil) "மீதம்" else "Remaining", fontSize = 10.sp, color = Color(0xFF475569))
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF2563EB)))
-                                Text(text = if (isTamil) "முதலீடு" else "Investment", fontSize = 10.sp, color = Color(0xFF475569))
-                            }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF0B532E)))
+                            Text(text = if (isTamil) "எடுக்கப்பட்டது" else "Taken", fontSize = 11.sp, color = Color(0xFF475569))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF86EFAC)))
+                            Text(text = if (isTamil) "மீதம்" else "Remaining", fontSize = 11.sp, color = Color(0xFF475569))
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                            Box(modifier = Modifier.size(7.dp).clip(CircleShape).background(Color(0xFF2563EB)))
+                            Text(text = if (isTamil) "முதலீடு" else "Investment", fontSize = 11.sp, color = Color(0xFF475569))
                         }
                     }
                     Text(
@@ -1134,14 +1130,28 @@ private fun PartnerShareInvestmentCard(
     openBorrowingDebt: Double = 0.0,
     onTakeAmount: (PartnerShareInvestmentStatus) -> Unit
 ) {
+    val signedRemainingShare = com.example.ui.util.roundMoney(status.totalShare - status.takenShare)
+    val historicalExcess = com.example.ui.util.roundMoney(maxOf(0.0, -signedRemainingShare))
+    val shareFractionLabel = when {
+        kotlin.math.abs(status.percentage - (100.0 / 3.0)) < 0.1 -> if (isTamil) "சம பங்கு · ⅓" else "Equal Share · ⅓ each"
+        kotlin.math.abs(status.percentage - 50.0) < 0.1 -> if (isTamil) "சம பங்கு · ½" else "Equal Share · ½ each"
+        kotlin.math.abs(status.percentage - 25.0) < 0.1 -> if (isTamil) "சம பங்கு · ¼" else "Equal Share · ¼ each"
+        else -> com.example.ui.util.formatSharePercentage(status.percentage)
+    }
+
     Card(
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(containerColor = Color.White),
         border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
-        modifier = Modifier.fillMaxWidth()
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("partner_account_card_${status.partnerUid.ifBlank { status.partnerName }}")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
-            // Partner Top Row: Avatar Initial + Partner Name + Open Borrowing Debt Badge
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            // Top Row: Avatar + Full Partner Name + Share Badge
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -1149,29 +1159,39 @@ private fun PartnerShareInvestmentCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f, fill = false)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f)
                 ) {
                     Surface(
                         shape = CircleShape,
                         color = Color(0xFFDCFCE7),
-                        modifier = Modifier.size(28.dp)
+                        modifier = Modifier.size(34.dp)
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             Text(
                                 text = status.partnerName.take(1).uppercase(Locale.getDefault()),
                                 fontWeight = FontWeight.Bold,
                                 color = Color(0xFF15803D),
-                                fontSize = 13.sp
+                                fontSize = 14.sp
                             )
                         }
                     }
-                    Text(
-                        text = status.partnerName,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = Color(0xFF0F172A)
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = status.partnerName,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F172A),
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = shareFractionLabel,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF15803D)
+                        )
+                    }
                 }
                 if (openBorrowingDebt > 0.0) {
                     Surface(
@@ -1192,78 +1212,135 @@ private fun PartnerShareInvestmentCard(
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-
-            // Horizontal Details Row: Share | Investment | Total to get
             if (status.businessFundedCost > 0) {
-                Text("${if (isTamil) "வணிகம் செலுத்திய செலவுப் பங்கு" else "Business-funded cost"}: ${formatInr(status.businessFundedCost)}",
-                    fontSize = 11.sp, color = Color(0xFF475569))
-                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "${if (isTamil) "வணிகம் செலுத்திய செலவுப் பங்கு" else "Business-funded cost"}: ${formatInr(status.businessFundedCost)}",
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF475569)
+                )
             }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically
+
+            // Clean Vertical Row 1: Profit Share
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFF8FAFC),
+                modifier = Modifier.fillMaxWidth()
             ) {
-                // Column 1: Share
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${if (isTamil) "பங்கு" else "Share"} (${formatInr(status.totalShare)})",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF475569)
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    // Share 2-tone progress bar: Dark green (Taken) + Light green (Remaining)
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isTamil) "லாபப் பங்கு" else "Profit Share",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF334155)
+                        )
+                        Text(
+                            text = formatInr(status.totalShare),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF0F172A)
+                        )
+                    }
                     val shareTakenFrac = if (status.totalShare > 0) (status.takenShare / status.totalShare).toFloat().coerceIn(0f, 1f) else 0f
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
+                            .height(7.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(Color(0xFF86EFAC)) // Remaining light green
+                            .background(Color(0xFF86EFAC))
                     ) {
                         if (shareTakenFrac > 0f) {
                             Box(
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .fillMaxWidth(shareTakenFrac)
-                                    .background(Color(0xFF0B532E)) // Taken dark green
+                                    .background(if (historicalExcess > 0.0) Color(0xFFDC2626) else Color(0xFF0B532E))
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(5.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
-                            Text(formatInr(status.takenShare), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0F172A))
-                            Text(if (isTamil) "எடுக்கப்பட்டது" else "Taken", fontSize = 9.5.sp, color = Color(0xFF64748B))
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(formatInr(status.remainingShare), fontSize = 11.5.sp, fontWeight = FontWeight.Bold, color = Color(0xFF15803D))
-                            Text(if (isTamil) "மீதம்" else "Remaining", fontSize = 9.5.sp, color = Color(0xFF64748B))
-                        }
+                        Text(
+                            text = "${if (isTamil) "எடுக்கப்பட்டது" else "Taken"}: ${formatInr(status.takenShare)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF334155)
+                        )
+                        Text(
+                            text = "${if (isTamil) "மீதம்" else "Remaining"}: ${formatInr(signedRemainingShare)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (signedRemainingShare < 0.0) Color(0xFFDC2626) else Color(0xFF15803D)
+                        )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.width(10.dp))
-
-                // Column 2: Investment
-                Column(modifier = Modifier.weight(1f)) {
+            // Signed Historical Excess Notice (preserved separately, never auto-converted to an advance)
+            if (historicalExcess > 0.005) {
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = Color(0xFFFEF3C7),
+                    border = BorderStroke(1.dp, Color(0xFFFCD34D)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("partner_historical_excess_${status.partnerUid}")
+                ) {
                     Text(
-                        text = (if (isTamil) "முதலீடு" else "Investment") + if (status.totalInvestment > 0) " (${formatInr(status.totalInvestment)})" else "",
-                        fontSize = 11.sp,
+                        text = if (isTamil)
+                            "வரலாற்று வேறுபாடு (சரிபார்ப்பு தேவை): ${formatInr(historicalExcess)} கூடுதலாக எடுக்கப்பட்டுள்ளது."
+                        else
+                            "Historical difference requiring review: ${formatInr(historicalExcess)} taken above earned profit share.",
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color(0xFF475569)
+                        color = Color(0xFF92400E),
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                     )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    // Investment 2-tone progress bar: Strong blue (Taken) + Light blue (Remaining)
+                }
+            }
+
+            // Clean Vertical Row 2: Personal Expenses to Receive (Investment Reimbursement)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = Color(0xFFF8FAFC),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(
+                    modifier = Modifier.padding(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isTamil) "நேரடிச் செலவு திரும்பப் பெற வேண்டியது" else "Personal Expenses to Receive",
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF334155)
+                        )
+                        Text(
+                            text = formatInr(status.totalInvestment),
+                            fontSize = 13.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF1D4ED8)
+                        )
+                    }
                     val invTakenFrac = if (status.totalInvestment > 0) (status.takenInvestment / status.totalInvestment).toFloat().coerceIn(0f, 1f) else 0f
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(8.dp)
+                            .height(7.dp)
                             .clip(RoundedCornerShape(4.dp))
                             .background(if (status.totalInvestment > 0) Color(0xFFBFDBFE) else Color(0xFFE2E8F0))
                     ) {
@@ -1272,98 +1349,97 @@ private fun PartnerShareInvestmentCard(
                                 modifier = Modifier
                                     .fillMaxHeight()
                                     .fillMaxWidth(invTakenFrac)
-                                    .background(Color(0xFF2563EB)) // Strong blue
+                                    .background(Color(0xFF2563EB))
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(5.dp))
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Column {
-                            Text(
-                                text = formatInr(status.takenInvestment),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (status.totalInvestment > 0) Color(0xFF0F172A) else Color(0xFF2563EB)
-                            )
-                            Text(if (isTamil) "எடுக்கப்பட்டது" else "Taken", fontSize = 9.5.sp, color = Color(0xFF64748B))
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = formatInr(status.remainingInvestment),
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (status.totalInvestment > 0) Color(0xFF2563EB) else Color(0xFF64748B)
-                            )
-                            Text(if (isTamil) "மீதம்" else "Remaining", fontSize = 9.5.sp, color = Color(0xFF64748B))
-                        }
+                        Text(
+                            text = "${if (isTamil) "பெற்றது" else "Received"}: ${formatInr(status.takenInvestment)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = Color(0xFF334155)
+                        )
+                        Text(
+                            text = "${if (isTamil) "மீதம்" else "Remaining"}: ${formatInr(status.remainingInvestment)}",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (status.totalInvestment > 0) Color(0xFF2563EB) else Color(0xFF64748B)
+                        )
                     }
                 }
+            }
 
-                Spacer(modifier = Modifier.width(8.dp))
-
-                // Column 3: Total to get card / Direct "Get ₹X" Action
-                // Partners can only take their OWN entitlement (isOwnCard enforces this)
-                if (isOwnCard) {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFF0FDF4),
-                        border = BorderStroke(1.dp, Color(0xFFDCFCE7)),
-                        modifier = Modifier.clickable { onTakeAmount(status) }
+            // Bottom Full-Width Action Bar: Total to get / Take Amount
+            if (isOwnCard) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFF0FDF4),
+                    border = BorderStroke(1.dp, Color(0xFFBBF7D0)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onTakeAmount(status) }
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(horizontalAlignment = Alignment.Start) {
-                                Text(
-                                    text = if (isTamil) "பெறவேண்டியது" else "Total to get",
-                                    fontSize = 9.5.sp,
-                                    color = Color(0xFF64748B),
-                                    fontWeight = FontWeight.Medium
-                                )
-                                Text(
-                                    text = if (status.totalToGet > 0) (if (isTamil) "${formatInr(status.totalToGet)} பெறுக" else "Get ${formatInr(status.totalToGet)}") else formatInr(0.0),
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF0B532E)
-                                )
-                            }
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Icon(
-                                imageVector = Icons.Default.ChevronRight,
-                                contentDescription = null,
-                                tint = Color(0xFF16A34A),
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                } else {
-                    // Partner viewing another person's card — show read-only entitlement amount
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFF8FAFC),
-                        border = BorderStroke(1.dp, Color(0xFFE2E8F0))
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 10.dp),
-                            horizontalAlignment = Alignment.Start
-                        ) {
+                        Column {
                             Text(
                                 text = if (isTamil) "பெறவேண்டியது" else "Total to get",
-                                fontSize = 9.5.sp,
-                                color = Color(0xFF94A3B8),
+                                fontSize = 11.sp,
+                                color = Color(0xFF166534),
                                 fontWeight = FontWeight.Medium
                             )
                             Text(
-                                text = formatInr(status.totalToGet),
-                                fontSize = 13.sp,
+                                text = if (status.totalToGet > 0) {
+                                    if (isTamil) "${formatInr(status.totalToGet)} பெறுக" else "Get ${formatInr(status.totalToGet)}"
+                                } else formatInr(0.0),
+                                fontSize = 15.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF94A3B8)
+                                color = Color(0xFF0B532E)
                             )
                         }
+                        Icon(
+                            imageVector = Icons.Default.ChevronRight,
+                            contentDescription = null,
+                            tint = Color(0xFF15803D),
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = Color(0xFFF8FAFC),
+                    border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = if (isTamil) "பெறவேண்டியது" else "Total to get",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF64748B),
+                            fontWeight = FontWeight.Medium
+                        )
+                        Text(
+                            text = formatInr(status.totalToGet),
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = Color(0xFF475569)
+                        )
                     }
                 }
             }
@@ -1803,20 +1879,20 @@ fun TakeAmountDialog(
                             isAmountZeroOrNegative -> if (isTamil) "செல்லுபடியான தொகையை உள்ளிடவும்" else "Please enter a valid amount"
                             isAmountExceedsCash -> {
                                 if (availableAmount <= 0.0) {
-                                    if (isTamil) "வணிக இருப்பு இல்லை. நிலுவைத் தொகையை முதலில் வசூலிக்கவும்."
-                                    else "No business balance available. Please collect due amount first."
+                                    if (isTamil) "தற்போது ₹0 ரொக்கம் மட்டுமே கையிருப்பில் உள்ளது. முதலில் பாக்கியை வசூலிக்கவும்."
+                                    else "Only ${formatInr(0.0, currency)} cash is currently available. Collect due amounts first."
                                 } else {
-                                    if (isTamil) "போதுமான வணிக இருப்பு இல்லை. நிலுவைத் தொகையை முதலில் வசூலிக்கவும்."
-                                    else "Insufficient business balance. Please collect due amount first."
+                                    if (isTamil) "தற்போது ${formatInr(availableAmount, currency)} ரொக்கம் மட்டுமே கையிருப்பில் உள்ளது."
+                                    else "Only ${formatInr(availableAmount, currency)} cash is currently available."
                                 }
                             }
                             isAmountExceedsSource -> {
                                 if (selectedCategory.contains("invest", true)) {
-                                    if (isTamil) "முதலீட்டில் ரூ. ${formatInr(remInv)} மட்டுமே உள்ளது"
-                                    else "Only ${formatInr(remInv)} available in Investment"
+                                    if (isTamil) "நேரடிச் செலவு திரும்பப் பெற ${formatInr(remInv, currency)} மட்டுமே உள்ளது"
+                                    else "Only ${formatInr(remInv, currency)} available in Personal Expenses to Receive"
                                 } else {
-                                    if (isTamil) "பங்கில் ரூ. ${formatInr(remShare)} மட்டுமே உள்ளது"
-                                    else "Only ${formatInr(remShare)} available in Profit Share"
+                                    if (isTamil) "லாபப் பங்கில் ${formatInr(remShare, currency)} மட்டுமே உள்ளது. கூடுதல் தொகைக்கு பங்குதாரர் முன்பணம் தேவை."
+                                    else "Only ${formatInr(remShare, currency)} available in Profit Share. Any extra amount would be a Partner Advance."
                                 }
                             }
                             else -> "Invalid amount"
@@ -1825,7 +1901,8 @@ fun TakeAmountDialog(
                             text = validationMsg,
                             color = Color(0xFFDC2626),
                             fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.testTag("take_amount_validation_msg")
                         )
                     }
 

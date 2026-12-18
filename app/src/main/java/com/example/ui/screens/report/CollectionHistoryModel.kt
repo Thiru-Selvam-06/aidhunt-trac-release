@@ -114,3 +114,165 @@ internal fun sortCollectionHistory(
     }
     return filtered.sortedWith(comparator.thenBy { it.group.key }).map { it.group }
 }
+
+enum class CollectionViewMode(val labelEn: String, val labelTa: String) {
+    BY_CUSTOMER("By Customer", "வாடிக்கையாளர் வாரியாக"),
+    BY_JOB("By Job", "வேலை வாரியாக");
+
+    fun label(isTamil: Boolean): String = if (isTamil) labelTa else labelEn
+}
+
+data class CustomerCollectionTimelineItem(
+    val payment: PaymentEntity,
+    val displayAmount: Double,
+    val linkedJobCount: Int,
+    val shortRef: String
+)
+
+data class CustomerCollectionGroup(
+    val key: String,
+    val workspaceId: String,
+    val customerId: Long?,
+    val customerName: String,
+    val totalBilled: Double,
+    val totalCollectedAllTime: Double,
+    val matchingCollected: Double,
+    val remainingDue: Double,
+    val jobCount: Int,
+    val latestCollectedAt: Long,
+    val timelineOldestFirst: List<CustomerCollectionTimelineItem>
+)
+
+/**
+ * Formats a collection timestamp truthfully in IST:
+ * - Date-only picker records (IST 00:00:00 midnight where no explicit time-of-day was recorded)
+ *   display date-only ("14 Dec 2026") and NEVER invent "12:00 AM".
+ * - Genuine timed timestamps display "14 Dec 2026, 02:35 PM".
+ */
+internal fun formatTruthfulCollectionDate(
+    collectedAtMillis: Long,
+    createdAtMillis: Long = 0L,
+    isTamil: Boolean = false
+): String {
+    if (collectedAtMillis <= 0L) {
+        return if (isTamil) "தேதி பதிவு செய்யப்படவில்லை" else "Date not recorded"
+    }
+    val tz = java.util.TimeZone.getTimeZone("Asia/Kolkata")
+    val cal = java.util.Calendar.getInstance(tz).apply { timeInMillis = collectedAtMillis }
+    val isExactMidnight = cal.get(java.util.Calendar.HOUR_OF_DAY) == 0 &&
+        cal.get(java.util.Calendar.MINUTE) == 0 &&
+        cal.get(java.util.Calendar.SECOND) == 0
+    val createdIsNotMidnight = if (createdAtMillis > 0L) {
+        val cCal = java.util.Calendar.getInstance(tz).apply { timeInMillis = createdAtMillis }
+        cCal.get(java.util.Calendar.HOUR_OF_DAY) != 0 || cCal.get(java.util.Calendar.MINUTE) != 0
+    } else {
+        true
+    }
+    val pattern = if (isExactMidnight && createdIsNotMidnight) "dd MMM yyyy" else "dd MMM yyyy, hh:mm a"
+    return java.text.SimpleDateFormat(pattern, java.util.Locale.ENGLISH).apply {
+        timeZone = tz
+    }.format(java.util.Date(collectedAtMillis))
+}
+
+/**
+ * Groups collections strictly by canonical `(workspaceId, customerId)` identity.
+ * - Never merges distinct customers by name or phone alone.
+ * - Unlinked / missing `customerId <= 0` payments remain isolated per payment.
+ * - Deduplicates multi-job split payments by `payment.id` so each payment counts ONCE.
+ * - Orders customer cards latest-collection-first and payments oldest-first within each card.
+ */
+internal fun collectionCustomerHistory(
+    workspaceId: String,
+    payments: List<PaymentEntity>,
+    jobs: List<JobEntryEntity>,
+    sortOrder: CollectionSort = CollectionSort.NEWEST
+): List<CustomerCollectionGroup> {
+    if (workspaceId.isBlank()) return emptyList()
+    val scopedJobs = jobs.filter {
+        it.workspaceId == workspaceId && !com.example.ui.util.FinancialCalculationEngine.isSyntheticPayment(it)
+    }
+    val jobsById = scopedJobs.associateBy { it.id }
+    val jobsByCustomerId = scopedJobs.filter { it.customerId > 0L }.groupBy { it.customerId }
+
+    val uniquePayments = payments
+        .filter { it.workspaceId == workspaceId }
+        .distinctBy { it.id }
+
+    fun resolveCustomerId(p: PaymentEntity): Long? {
+        if (p.customerId > 0L) return p.customerId
+        val linkedJob = jobsById[p.jobEntryId]
+        return linkedJob?.customerId?.takeIf { it > 0L }
+    }
+
+    fun linkedJobCount(p: PaymentEntity): Int {
+        val allocCount = runCatching { JSONArray(p.allocationsJson).length() }.getOrDefault(0)
+        return when {
+            allocCount > 0 -> allocCount
+            p.jobEntryId > 0L -> 1
+            else -> 0
+        }
+    }
+
+    val grouped = uniquePayments.groupBy { p ->
+        val cid = resolveCustomerId(p)
+        if (cid != null) "$workspaceId:customer:$cid" else "$workspaceId:unlinked_payment:${p.id}"
+    }
+
+    val groups = grouped.map { (key, custPayments) ->
+        val cid = resolveCustomerId(custPayments.first())
+        val custJobs = if (cid != null) jobsByCustomerId[cid].orEmpty() else emptyList()
+        val displayName = custJobs.firstOrNull { it.customerName.isNotBlank() }?.customerName
+            ?: custPayments.firstOrNull { it.customerName.isNotBlank() }?.customerName
+            ?: "Customer"
+        val totalBilled = com.example.ui.util.roundMoney(custJobs.sumOf { it.totalAmount })
+        val totalJobReceived = com.example.ui.util.roundMoney(custJobs.sumOf { it.amountReceived })
+        val matchingCollected = com.example.ui.util.roundMoney(
+            custPayments.filter { it.status.equals("ACTIVE", true) }.sumOf { it.amount }
+        )
+        val remainingDue = if (custJobs.isNotEmpty()) {
+            com.example.ui.util.roundMoney(custJobs.sumOf { maxOf(0.0, it.pendingAmount) })
+        } else {
+            0.0
+        }
+        val latestTs = custPayments.maxOfOrNull { it.collectedAt } ?: 0L
+        val timeline = custPayments
+            .sortedWith(compareBy<PaymentEntity> { it.collectedAt.takeIf { ts -> ts > 0L } ?: Long.MAX_VALUE }.thenBy { it.id })
+            .map { p ->
+                CustomerCollectionTimelineItem(
+                    payment = p,
+                    displayAmount = com.example.ui.util.roundMoney(p.amount),
+                    linkedJobCount = linkedJobCount(p),
+                    shortRef = if (p.id > 0L) {
+                        com.example.printing.ReceiptReferenceFormatter.paymentReceiptRef(workspaceId, p.id)
+                    } else {
+                        com.example.printing.ReceiptReferenceFormatter.workBillRef(workspaceId, -p.id)
+                    }
+                )
+            }
+
+        CustomerCollectionGroup(
+            key = key,
+            workspaceId = workspaceId,
+            customerId = cid,
+            customerName = displayName,
+            totalBilled = totalBilled,
+            totalCollectedAllTime = maxOf(totalJobReceived, matchingCollected),
+            matchingCollected = matchingCollected,
+            remainingDue = remainingDue,
+            jobCount = custJobs.size,
+            latestCollectedAt = latestTs,
+            timelineOldestFirst = timeline
+        )
+    }
+
+    val comparator = when (sortOrder) {
+        CollectionSort.NEWEST -> compareBy<CustomerCollectionGroup> { it.latestCollectedAt <= 0L }
+            .thenByDescending { it.latestCollectedAt }
+        CollectionSort.OLDEST -> compareBy<CustomerCollectionGroup> { it.latestCollectedAt <= 0L }
+            .thenBy { it.latestCollectedAt }
+        CollectionSort.HIGHEST -> compareByDescending<CustomerCollectionGroup> { it.matchingCollected }
+        CollectionSort.LOWEST -> compareBy<CustomerCollectionGroup> { it.matchingCollected }
+    }
+    return groups.sortedWith(comparator.thenBy { it.key })
+}
+

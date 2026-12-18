@@ -11,7 +11,7 @@ const groups={
  rules:['security-tests/cash-balance-adjustment.test.cjs','security-tests/balance-display.test.cjs','security-tests/phase53-partner-deletion.test.cjs','security-tests/architecture.test.cjs','security-tests/atomic-cash-control.test.cjs','security-tests/customer-editing.test.cjs','security-tests/expense-categories.test.cjs','security-tests/operator-customer-profiles.test.cjs','security-tests/listener-queries.test.cjs',
  'security-tests/phone-onboarding.test.cjs','security-tests/workspace-discovery.test.cjs',
  'security-tests/security-recovery.test.cjs',
- 'security-tests/purge-protocol.test.cjs','security-tests/loans-borrowing-settlements.test.cjs','security-tests/notifications-audit.test.cjs','functions/security.integration.test.js',
+ 'security-tests/purge-protocol.test.cjs','security-tests/loans-borrowing-settlements.test.cjs','security-tests/notifications-audit.test.cjs','security-tests/proposed-partner-advance-rules.test.cjs','functions/security.integration.test.js',
  'functions/entry-deletion-emulator.test.js']
 };
 const suite=process.argv[2], files=groups[suite];

@@ -43,6 +43,7 @@ trac-release-key.jks
 /debug.keystore.base64
 /google-services.json
 /app/google-services.json
+/app/src/debug/google-services.json
 /app/src/physicalTest/google-services.json
 /app/src/release/google-services.json
 !/app/src/deviceTest/google-services.json

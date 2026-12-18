@@ -1,0 +1,1330 @@
+# AIDHUNT TRAC
+# MASTER PRODUCT REQUIREMENTS & PHASE-WISE IMPLEMENTATION
+## Native Bluetooth Thermal Printer Integration
+
+---
+
+# SECTION 1 — PRODUCT CONTEXT AND OBJECTIVE
+
+AIDHUNT TRAC is an existing production Android application actively used by real customers for tractor and agricultural business management.
+
+Technology:
+
+- Native Kotlin Android.
+- Jetpack Compose.
+- Room SQLite.
+- Firebase Authentication.
+- Firebase Firestore.
+- Offline data and cloud synchronization.
+- Owner, Partner and Operator authorization.
+- English and Tamil language support.
+
+Repository: Thiru-Selvam-06/aidhunt-trac-release.
+
+Current reporting release candidate: 1.0.19 / versionCode 20.
+
+Proposed future printing feature release: 1.0.20.
+
+The objective is to integrate a complete native Bluetooth thermal printing system into the existing application.
+
+Customers must be able to connect compatible portable thermal printers, configure printing preferences, issue compact work bills, print customer payment receipts, print outstanding dues slips and reprint existing records.
+
+This must be a professional customer-facing feature, not merely a Bluetooth connectivity demonstration.
+
+Preserve the existing PDF and Excel reporting system.
+
+---
+
+# SECTION 2 — MANDATORY VISUAL REFERENCES
+
+I have attached four approved UI reference images demonstrating:
+
+- Printer Settings.
+- Printer Connection.
+- Bluetooth printer discovery.
+- Printer configuration.
+- Receipt customization.
+- Complete printer setup workflow.
+- Review Entry printing integration.
+- Post-save receipt preview and printing.
+
+Implement the actual application UI as closely as possible to these visual references.
+
+## Visual implementation requirements
+
+Use the existing TRAC design system:
+
+- Dark forest-green application header.
+- White and neutral backgrounds.
+- Subtle pale-green highlights.
+- Existing typography and icon styling.
+- Rounded cards.
+- Clean section hierarchy.
+- Consistent spacing.
+- Readable financial amounts.
+- Responsive mobile layouts.
+- Clear primary and secondary actions.
+- Accessible touch targets.
+- English and Tamil localization.
+- Proper support for smaller Android screens and increased font sizes.
+
+Create actual functional Jetpack Compose components.
+
+Do not use reference images as static backgrounds.
+
+Do not reproduce illustrated phone frames in the application.
+
+Do not redesign unrelated application sections.
+
+## Important corrections to reference images
+
+The reference images demonstrate visual direction. The following written requirements override conflicting details shown in the images:
+
+1. Automatic printing defaults to OFF.
+2. Unicode raster printing is the default rendering method.
+3. Do not send raw UTF-8 Tamil strings directly to unsupported thermal printers.
+4. Essential receipt information cannot be disabled.
+5. Printer battery information must only appear when supported by actual hardware.
+6. Display actual printer names and connection states.
+7. Do not hardcode business names, addresses, customers, phone numbers, amounts or notification counts.
+8. Do not automatically append Tractor Services or any other business description.
+9. Do not display Receipt Printed unless physical printing is confirmed.
+10. Use Receipt sent to printer when only data transmission is confirmed.
+11. Provide independent automatic printing settings for work bills and payment receipts.
+12. Preserve the existing Account screen navigation and menu order.
+13. Use Android-supported Bluetooth enablement and pairing flows.
+14. Do not display successful and failed connection states simultaneously.
+
+Follow the written requirements for all functionality that is absent from the reference images.
+
+---
+
+# SECTION 3 — COMPLETE FEATURE SCOPE
+
+Implement the following essential printing capabilities:
+
+1. New Entry work bill.
+2. Old Entry work bill.
+3. Customer Collection Receipt.
+4. Individual Customer Outstanding Dues Slip.
+5. Manual printing.
+6. Automatic printing after successful transaction saving.
+7. Existing work bill reprinting.
+8. Existing payment receipt reprinting.
+9. Receipt preview.
+10. Multiple saved Bluetooth printers.
+11. 58 mm and 80 mm thermal printer profiles.
+12. English, Tamil and mixed-language printing.
+13. Printer compatibility test.
+14. Offline printing.
+15. Printing failure recovery.
+
+The outstanding dues slip must be a read-only financial document.
+
+Preserve existing individual customer PDF/Excel statements and detailed business reports.
+
+The architecture may support future compact customer account statements, daily collection summaries, expense vouchers and Partner withdrawal vouchers, but do not introduce those additional receipt types without separate scope approval.
+
+---
+
+# PHASE 0 — SOURCE BASELINE AND PRODUCTION PROTECTION
+
+## 4. Preserve the current reporting release
+
+Before changing the application:
+
+- Identify the exact source snapshot.
+- Record the current application version.
+- Record the existing Git branch and commit when available.
+- Preserve the latest complete reporting source archive.
+- Confirm that all Phase 1–4 reporting changes are present.
+- Preserve all 11 PDF and Excel report types.
+- Preserve Monthly Business Statement and export discoverability corrections.
+
+Latest reported reporting source archive:
+
+AIDHUNT-TRAC-1.0.19-rc-source.zip
+
+Reported archive SHA-256:
+
+d8e57307a5502ac06c6cfafcf8366751b77b57cae939761e218cb62336af5a17
+
+Verify the actual archive identity rather than assuming the currently imported snapshot is identical.
+
+Develop printing on a separate branch:
+
+feature/thermal-printing
+
+If Git operations are unavailable, preserve separate source archives and clearly identify each snapshot.
+
+Do not overwrite the existing reporting archive.
+
+Do not push unfinished printer changes directly to GitHub main.
+
+Do not increment the production version during preliminary development.
+
+## 5. Existing release issues remain separate
+
+The following reporting-release matters are still outstanding:
+
+- ₹10 available business balance discrepancy.
+- Final GitHub CI verification.
+- Original signed release APK.
+- Physical-phone reporting acceptance.
+
+Do not alter financial calculations, authentication, synchronization or production records to resolve those issues as part of printer development.
+
+## 6. Production environment warning
+
+The latest AI Studio configuration report states:
+
+- Debug simulator: trac-aidhunt production Firebase.
+- Release build: trac-aidhunt production Firebase.
+- DeviceTest: isolated demo-aidhunt-v16.
+
+Therefore, the ordinary debug APK may access real customer data.
+
+Never execute synthetic jobs, payments, expenses, withdrawals or financial tests against the production-connected debug application.
+
+Use isolated test fixtures or DeviceTest for all automated financial workflow tests.
+
+For physical printer compatibility tests, use synthetic receipt data in an isolated test build or an explicitly non-financial test-print path.
+
+A test print must not create a job, customer or payment.
+
+Verify the actual active Firebase environment before executing tests.
+
+## 7. Protected application boundaries
+
+Preserve:
+
+- applicationId: com.aistudio.aidhunttrac.cedlir.
+- Production Firebase project: trac-aidhunt.
+- Firebase Spark billing.
+- Room database version 24.
+- Database filename: aidhunt_trac_v4.db.
+- All existing Room migrations.
+- All existing customer and financial records.
+- Existing pending synchronization operations.
+- Original release signing identity.
+- Existing authorization and workspace isolation.
+- Owner activity notifications.
+- Partner job editing and authorized deletion.
+- Existing financial attribution.
+- Cash balance adjustments.
+- Existing reporting calculations.
+
+External Loans, Borrow and Partner Settlements must remain frozen.
+
+FinancialFeatureAvailability.newLoanTransactionsEnabled must remain false.
+
+Do not:
+
+- Clear or reset databases.
+- Delete existing financial records.
+- Modify Firestore Rules.
+- Enable Firebase Blaze.
+- Generate replacement signing keys.
+- Expose private Firebase configuration.
+- Commit signing credentials.
+- Bypass authentication.
+- Introduce an unapproved Room migration.
+
+---
+
+# PHASE 1 — PRINTER SETTINGS AND BLUETOOTH FOUNDATION
+
+## 8. Supported hardware
+
+The supplied installation guide identifies:
+
+- Model: SRS588.
+- Paper size: 58 mm / 2-inch class.
+- Bluetooth connectivity.
+- Pairing PIN: 0000 when requested by Android.
+- ESC/POS and RawBT compatibility indicated.
+- Screenshot/image printing through RawBT.
+- USB support for computer printing.
+- Built-in battery.
+
+The guide instructs the user to power on the printer, enable Bluetooth, search for devices, select SRS588 or the 58 mm printer and complete pairing.
+
+Some older Android devices may require location permission for Bluetooth discovery.
+
+Do not blindly apply older location permission requirements to newer Android versions.
+
+The photographed hardware also displays POSIFLOW branding. Do not assume all POSIFLOW printers have identical hardware or firmware.
+
+Use SRS588 as the first target hardware profile.
+
+Support other compatible Bluetooth thermal printers through an extensible printer transport architecture.
+
+Do not claim universal printer compatibility.
+
+Native Bluetooth printing should not require RawBT or another external application when the printer supports direct communication.
+
+## 9. Printer architecture
+
+Create a separate printing module using the existing project architecture.
+
+Suggested responsibilities:
+
+- PrinterSettingsScreen.
+- PrinterDiscoveryScreen.
+- PrinterConnectionScreen.
+- PrinterConfigurationScreen.
+- ReceiptPreferencesScreen.
+- PrinterPreferencesRepository.
+- ThermalPrinterProfile.
+- BluetoothPrinterManager.
+- PrinterTransport interface.
+- EscPosPrinterTransport.
+- UnicodeRasterRenderer.
+- ReceiptDataBuilder.
+- WorkBillReceiptBuilder.
+- CollectionReceiptBuilder.
+- CustomerDuesSlipBuilder.
+- ThermalReceiptRenderer.
+- PrintJobCoordinator.
+- ReceiptPreviewScreen.
+- PrintResultDialog.
+- Local print-attempt state.
+
+Adapt class names to the existing repository conventions.
+
+Keep printer communication, receipt generation and financial persistence independent.
+
+## 10. Account navigation
+
+Add Printer Settings under:
+
+Account → Preferences → Printer Settings.
+
+Position immediately after Business Preferences and before Room SQLite & Cloud.
+
+Use the existing Account styling.
+
+Show an appropriate summary:
+
+- Not configured.
+- Bluetooth OFF.
+- Printer disconnected.
+- Connected.
+- Default printer name.
+
+Customers without printers must continue using the application normally.
+
+Do not request Bluetooth permissions during ordinary application startup.
+
+## 11. Printer Settings main page
+
+Follow the attached Printer Settings reference closely.
+
+Include the following clearly organized sections.
+
+### Printer Connection
+
+- Actual selected printer name.
+- Optional local nickname.
+- Bluetooth status.
+- Actual connection status.
+- Default printer indicator.
+- Search / Add Printer.
+- Connect / Reconnect.
+- Disconnect.
+- Test Print.
+
+Display printer battery or paper status only when reliably available.
+
+### Print Preferences
+
+- Printing enabled.
+- Auto-print after saving work.
+- Auto-print after collecting payment.
+- Receipt language.
+- Paper size.
+- Number of copies.
+- Preview preference.
+- Automatically reconnect.
+
+### Receipt Content
+
+Show essential receipt information as required, not as disableable switches.
+
+Allow optional content customization:
+
+- Business phone.
+- Business address.
+- Owner or recorded-by name.
+- Customer phone.
+- Business logo.
+- Footer note.
+
+### Printer Configuration
+
+- Saved printer profiles.
+- Printable width.
+- Rendering method.
+- Calibration.
+- Supported protocol.
+- Compatibility verification.
+
+Keep advanced configuration accessible without overcrowding the main settings page.
+
+Avoid duplicate buttons that perform exactly the same action in several sections.
+
+## 12. Printer discovery
+
+Implement:
+
+- Saved printers.
+- Previously paired Bluetooth devices.
+- Nearby device discovery.
+- Search / Refresh.
+- Scanning progress.
+- Select printer.
+- Pair and connect.
+- Cancel scanning.
+- Empty state.
+- Permission denied state.
+- Bluetooth disabled state.
+
+Display actual available device information.
+
+Do not invent signal strength, paper width or device compatibility.
+
+Deduplicate devices using their appropriate Bluetooth identity.
+
+Do not automatically connect to an arbitrary nearby device.
+
+## 13. Professional connecting UI
+
+Create the visual connection flow discussed earlier:
+
+Mobile phone → Bluetooth connection → Thermal printer.
+
+Use clean, professional illustrations and subtle animation.
+
+Show:
+
+- Selected printer.
+- Pairing status.
+- Establishing connection.
+- Connecting animation.
+- Cancel action.
+
+Use indeterminate progress when the actual percentage cannot be measured.
+
+For SRS588, show guidance:
+
+"If Android requests a pairing PIN, enter 0000."
+
+Use Android's supported pairing dialog.
+
+Do not silently inject authentication PINs.
+
+On connection failure, show a separate state:
+
+- Connection failed.
+- Try Again.
+- Choose Another Printer.
+- Bluetooth Settings when relevant.
+
+Do not show connected status while pairing is still in progress.
+
+## 14. Android Bluetooth permissions
+
+Inspect the actual Android SDK configuration.
+
+Implement applicable runtime permissions:
+
+- BLUETOOTH_CONNECT.
+- BLUETOOTH_SCAN.
+- Legacy Bluetooth permissions for older Android versions.
+- Location permission only when genuinely required for discovery.
+
+Handle:
+
+- Bluetooth unavailable.
+- Bluetooth disabled.
+- Permission denied.
+- Permission permanently denied.
+- Pairing rejected.
+- Connection timeout.
+- Printer out of range.
+- Unsupported device.
+
+Use supported Android system flows to request Bluetooth enablement.
+
+Do not add unnecessary location tracking or background permissions.
+
+Manage Bluetooth receivers, sockets and coroutine lifecycle safely.
+
+## 15. Saved printer profiles
+
+Allow multiple saved printers with one selected default.
+
+Each printer profile should retain:
+
+- Actual device identity.
+- Local nickname.
+- Paper size.
+- Printable width.
+- Resolution, when known.
+- Supported printing protocol.
+- Calibration settings.
+- Compatibility verification status.
+
+Provide:
+
+- Set as Default.
+- Rename.
+- Connect.
+- Disconnect.
+- Configure.
+- Test Print.
+- Remove saved printer.
+
+Keep hardware configuration device-local.
+
+Do not globally synchronize Bluetooth device addresses across Partners.
+
+Isolate workspace-specific receipt preferences appropriately.
+
+Removing a saved configuration must not silently unpair Android Bluetooth devices.
+
+## 16. Paper configuration
+
+Support 58 mm and 80 mm paper.
+
+Initial 58 mm profile:
+
+- 384 printable dots.
+- 203 DPI.
+
+Initial 80 mm profile:
+
+- 576 printable dots.
+- 203 DPI.
+
+These are typical starting values, not universal hardware guarantees.
+
+Validate actual printable width using hardware calibration.
+
+Do not assume that nominal paper width equals printable width.
+
+Do not send unsupported cutting, cash drawer or peripheral commands.
+
+## 17. Compatibility Test
+
+Implement a Unicode test print using synthetic information.
+
+Sample test:
+
+PRINTER COMPATIBILITY TEST
+
+English: Ramesh Kumar
+
+Tamil: ரமேஷ் குமார்
+
+Mixed: Ramesh குமார்
+
+Business: முருகன் Tractor
+
+Duration: 5 hrs 30 mins
+
+தமிழ் நேரம்: 5 மணி 30 நிமிடம்
+
+Amount: ₹6,050.33
+
+Include:
+
+- Long Tamil and English name wrapping.
+- Currency symbols.
+- Decimal amounts.
+- Printable width and alignment test.
+- Readable font sizes.
+
+The test must not save financial records.
+
+After sending the test page, ask the user to verify the physical output.
+
+Record compatibility as user-confirmed only when the user actually verifies the printed result.
+
+Do not mark hardware compatibility as passed merely because a Bluetooth socket accepted the bytes.
+
+---
+
+# PHASE 2 — UNICODE RENDERING AND RECEIPT DESIGN
+
+## 18. Critical Tamil and English requirements
+
+Application interface language and user-entered text language are independent.
+
+Support:
+
+- English app with English customer names.
+- English app with Tamil customer names.
+- Tamil app with English customer names.
+- Tamil app with Tamil customer names.
+- Mixed Tamil and English names.
+- Tamil business names.
+- Tamil addresses.
+- Custom work descriptions.
+
+The receipt language determines system-generated field labels only.
+
+Customer-entered information must remain exactly as saved.
+
+Do not automatically translate, transliterate, remove or replace user-entered names.
+
+## 19. Prevent corrupted or Chinese-looking characters
+
+Some thermal printers do not support Unicode through their internal text character tables.
+
+Implement Unicode raster rendering as the default.
+
+Required process:
+
+1. Retrieve actual saved receipt information.
+2. Use Android-compatible Unicode text layout.
+3. Correctly shape Tamil combining characters and vowel signs.
+4. Render the receipt into a monochrome bitmap.
+5. Apply the configured printable width.
+6. Encode using the verified printer-compatible graphics protocol.
+7. Transmit data in supported chunks or bands.
+8. Handle printer memory and buffer limitations.
+
+Use fonts with verified Tamil and rupee glyph coverage.
+
+Use the same underlying rendered content for receipt preview and physical printing.
+
+Do not silently fall back to raw UTF-8 or an unsupported code page.
+
+Do not introduce a customer-facing Character Encoding control that encourages unsupported configurations.
+
+Optional English text mode may be considered only after compatibility verification.
+
+If a printer cannot support the selected raster protocol, identify the limitation and stop safely.
+
+## 20. Dynamic business identity and address
+
+Retrieve actual business information from the current authorized workspace and existing Profile Information.
+
+Examples:
+
+If the configured name is PMS, print PMS only.
+
+If the configured name is PMS Tractor Services, print exactly PMS Tractor Services.
+
+Never automatically append a business description.
+
+Business address:
+
+- Optional.
+- Retrieve only from existing configured information.
+- Print only when enabled and available.
+- Omit the entire address row when empty.
+
+Apply the same rule to optional phone numbers, owner names, logos and footer notes.
+
+Do not hardcode business names or personal information from the reference images.
+
+Do not print a compulsory Powered by AIDHUNT TRAC footer.
+
+Do not invent GSTIN, tax charges, registration numbers or unsupported tax invoice information.
+
+## 21. Compact receipt layout
+
+Compact format must be the default.
+
+Use:
+
+- Clear business heading.
+- Stable document reference.
+- Actual transaction date.
+- Compact customer details.
+- Necessary transaction information.
+- Right-aligned financial values.
+- Clear total, received and due values.
+- Minimal separators.
+- Minimal paper feed.
+- No unnecessary blank space.
+
+Support both 58 mm and 80 mm layouts.
+
+The 80 mm layout should use the additional width for readability rather than automatically printing more information.
+
+Wrap long names correctly.
+
+Do not reduce font size excessively to force a receipt into a fixed height.
+
+Allow the receipt to extend naturally when necessary.
+
+Print all monetary values using the existing approved amount formatting and exact paise precision.
+
+Avoid three or more unnecessary decimal places.
+
+## 22. Work Bill format
+
+Mandatory content:
+
+- Exact business name.
+- Stable bill reference.
+- Actual work date.
+- Customer name.
+- Tractor name or number.
+- Work type.
+- Duration or quantity.
+- Applicable rate.
+- Actual saved work amount.
+- Additional customer charges when recorded.
+- Discount when recorded.
+- Total amount.
+- Amount received.
+- Payment method when applicable.
+- Job balance due.
+- Paid / Partially Paid / Unpaid status.
+
+Optional:
+
+- Business phone.
+- Address.
+- Customer phone.
+- Recorded-by name.
+- Logo.
+- Footer.
+
+Illustrative format:
+
+PMS
+
+WORK BILL
+
+Bill: TR-0305
+
+Work Date: 13/12/2026
+
+Customer: ரமேஷ் குமார்
+
+Tractor: 855
+
+Work: Rotavator
+
+Duration: 5 hrs
+
+Rate/hr: ₹1,100.00
+
+Total: ₹5,500.00
+
+Received (Cash): ₹3,000.00
+
+BALANCE DUE: ₹2,500.00
+
+PARTIALLY PAID
+
+Never independently recalculate or change the actual saved transaction amount.
+
+## 23. Customer Collection Receipt format
+
+This document is specifically for payment received against outstanding customer dues.
+
+Mandatory content:
+
+- Exact business name.
+- Stable payment receipt reference.
+- Actual collection date.
+- Customer name.
+- Related job reference or actual payment allocation.
+- Amount received in this payment.
+- Actual payment method.
+- Outstanding amount before payment, if verifiable.
+- Remaining outstanding amount, if verifiable.
+- Clearly identified balance scope.
+
+Illustrative format:
+
+PMS
+
+PAYMENT RECEIPT
+
+Receipt: PR-0108
+
+Collection Date: 15/12/2026
+
+Customer: ரமேஷ் குமார்
+
+Against Bill: TR-0305
+
+Previous Due: ₹2,500.00
+
+PAYMENT RECEIVED: ₹1,000.00
+
+Payment Method: Cash
+
+REMAINING DUE: ₹1,500.00
+
+Do not confuse the current payment amount with the customer's lifetime total receipts.
+
+Support the existing payment allocation model.
+
+If payment covers multiple jobs, use the actual saved allocation.
+
+Do not invent allocation or historical balances.
+
+Do not confuse individual job due with total customer due.
+
+If a historical balance cannot be verified, omit the unsupported figure or identify it as Unverified.
+
+## 24. Customer Outstanding Dues Slip format
+
+This is a separate read-only document.
+
+Required information:
+
+- Business name.
+- Customer name.
+- Statement as-of date.
+- Eligible outstanding job details.
+- Work dates.
+- Job references.
+- Outstanding amount for each included job.
+- Number of outstanding jobs.
+- Total customer outstanding amount.
+
+Allow:
+
+- Summary slip.
+- Detailed slip containing all eligible outstanding jobs.
+
+The summary version should remain compact.
+
+The detailed version must not silently truncate transactions.
+
+Display an appropriate notice when balances include pending or otherwise unconfirmed local information.
+
+Clearly identify:
+
+OUTSTANDING DUES — NOT A PAYMENT RECEIPT.
+
+Printing this document must not save a payment or adjust outstanding balances.
+
+Use the existing Customer Credit Dues calculation and authorized customer records.
+
+## 25. Receipt customization defaults
+
+Set defaults:
+
+- Automatic work-bill printing: OFF.
+- Automatic collection printing: OFF.
+- Number of copies: 1.
+- Receipt format: Compact.
+- Receipt language: Follow App.
+- Rendering: Unicode Raster.
+- Logo: OFF.
+- Business address: OFF.
+- Customer phone: OFF.
+- Promotional footer: OFF.
+- Recorded-by name: OFF.
+- Business phone: Include when configured.
+
+Essential receipt reference, customer identity, transaction date and financial fields cannot be disabled.
+
+Provide receipt preview before manual printing.
+
+If automatic printing is enabled, allow an optional preview preference. When preview is required, clearly treat the receipt as awaiting user confirmation rather than claiming it was automatically printed.
+
+---
+
+# PHASE 3 — NEW ENTRY AND OLD ENTRY PRINTING
+
+## 26. Review Entry integration
+
+Preserve the existing Review Entry screen.
+
+Add a compact printer section immediately above Edit and Confirm & Save.
+
+Include:
+
+- Selected printer.
+- Actual connection status.
+- Change printer when needed.
+- Print receipt after saving toggle.
+
+Preserve all existing financial summary information.
+
+Do not introduce unrelated acreage, field identification or retail billing fields.
+
+Do not make printing mandatory.
+
+Customers without printers must still be able to save entries normally.
+
+## 27. Save-and-print logic
+
+The mandatory sequence is:
+
+1. User reviews entry.
+2. User chooses printing preference.
+3. Existing validation executes.
+4. Existing financial transaction is saved.
+5. Actual successful persistence result is received.
+6. Retrieve the saved transaction and stable identity.
+7. Construct the receipt from saved data.
+8. Attempt printing if requested.
+9. Display financial save outcome and print outcome separately.
+
+Never print an unsaved transaction as a completed bill.
+
+Never start printing merely because the Confirm & Save button was pressed.
+
+Do not create another financial save path.
+
+If the financial save fails, do not print a successful work bill.
+
+If printing fails after the entry is saved, the saved entry must remain intact.
+
+## 28. Historical Old Entry
+
+Use the actual historical work date.
+
+Do not replace the work date with the current date.
+
+Keep recording and printing timestamps separate when relevant.
+
+Do not invent historical times that were not recorded.
+
+Preserve the original financial attribution.
+
+## 29. Post-save confirmation
+
+When printing is not requested:
+
+Entry Saved.
+
+Actions:
+
+- View Receipt.
+- Print Receipt.
+- Done.
+
+When receipt bytes are sent successfully:
+
+Entry Saved.
+
+Receipt sent to printer.
+
+Actions:
+
+- View Receipt.
+- Reprint.
+- Done.
+
+When printing fails:
+
+Entry Saved.
+
+Printing could not be completed.
+
+Actions:
+
+- Retry Print.
+- Change Printer.
+- Skip Printing.
+
+Clearly communicate that the financial record is already saved.
+
+Retry Print must not execute Confirm & Save again.
+
+---
+
+# PHASE 4 — CUSTOMER COLLECTIONS AND CUSTOMER MODULE
+
+## 30. Collection payment integration
+
+Inspect the actual existing payment collection screens and Customer Credit Dues workflow.
+
+When the customer pays outstanding money:
+
+- Preserve the existing amount validation.
+- Preserve the selected payment method.
+- Preserve existing job allocation.
+- Preserve existing transaction date.
+- Preserve current financial calculation.
+- Save using the existing payment repository and synchronization workflow.
+
+After successful saving, provide:
+
+- Payment Saved.
+- View Payment Receipt.
+- Print Payment Receipt.
+- Done.
+
+If the user enables Auto-print after collecting payment, automatically attempt printing after successful persistence.
+
+Allow a per-payment print preference where appropriate.
+
+A failed print must not roll back or duplicate the saved payment.
+
+Do not create a separate payment entry system.
+
+## 31. Individual customer module
+
+Integrate clearly discoverable printing actions within the authorized individual customer details or customer statement screen.
+
+Provide:
+
+- Print Outstanding Dues.
+- Print Work Bill for an eligible saved job.
+- Print Payment Receipt for an eligible saved payment.
+
+Allow preview and printer selection.
+
+Do not add clutter to every customer list row.
+
+Use a suitable Print action or overflow menu on individual record details.
+
+Preserve existing customer search, customer identity management, PDF and Excel actions.
+
+Do not print unrelated customers' information.
+
+## 32. Existing financial records
+
+Add appropriate Print / Reprint actions to:
+
+- New Entry history.
+- Old Entry history.
+- Individual customer job details.
+- Individual customer payment details.
+- Collection History.
+
+Respect all existing authorization.
+
+For an older record that has never been printed, allow generation of a current work bill or payment receipt using verifiable saved information.
+
+Do not falsely identify every existing historical print as an original receipt.
+
+Do not claim to reproduce an original document when its original contents are unavailable.
+
+---
+
+# PHASE 5 — REPRINTING, OFFLINE OPERATION AND RELIABILITY
+
+## 33. Stable receipt references
+
+Use stable existing job and payment identities.
+
+Receipt references must:
+
+- Remain consistent across repeated printing.
+- Be collision-safe within the relevant workspace.
+- Distinguish work bills from payment receipts.
+- Not depend on the current date or print-attempt count.
+
+Do not introduce a cloud receipt-number counter or new financial transaction merely to generate a reference.
+
+Inspect the current identity model before selecting the implementation.
+
+## 34. Duplicate and revised copies
+
+A reprint must not create a financial record.
+
+When an exact original receipt snapshot is available, label repeated copies:
+
+DUPLICATE COPY.
+
+Preserve original transaction reference, date and amounts.
+
+Show reprint timestamp separately where needed.
+
+If the original transaction was edited after printing, label the newly generated document as a revised copy or current record.
+
+Do not present changed values as an exact original receipt.
+
+Where original historical information cannot be verified, disclose the limitation.
+
+Do not introduce an unapproved database migration for receipt snapshots.
+
+Any necessary local print-attempt metadata must remain separate from financial persistence and appropriately scoped to user and workspace.
+
+## 35. Failure recovery
+
+Handle:
+
+- Printer switched off.
+- Bluetooth disabled.
+- Permission denied or revoked.
+- Connection timeout.
+- Printer out of range.
+- Printer already connected elsewhere.
+- Unsupported raster command.
+- Printer buffer limitations.
+- Partial transmission.
+- Paper shortage when detectable.
+- Battery shortage when detectable.
+- Application lifecycle interruption.
+
+Use separate financial-save and print statuses.
+
+If transmission fails after some bytes were sent, mark the printing outcome as uncertain.
+
+Do not automatically resend a full receipt that may already have printed.
+
+Ask the user to check the physical paper before retrying.
+
+Do not invent the specific hardware failure cause when the printer does not report it.
+
+## 36. Duplicate prevention
+
+Prevent repeated automatic printing caused by:
+
+- Double taps.
+- Compose recomposition.
+- Activity recreation.
+- Screen rotation.
+- Firebase callbacks.
+- Workspace refresh.
+- Sync completion.
+- Application restart.
+
+Use stable transaction identity and coordinated print-attempt state.
+
+Process printer operations sequentially.
+
+Do not promise exactly-once physical printing when the protocol cannot confirm it.
+
+Ensure explicit reprinting remains possible.
+
+Printing must never create duplicate:
+
+- Jobs.
+- Payments.
+- Expenses.
+- Customers.
+- Pending synchronization operations.
+- Financial adjustments.
+
+## 37. Offline printing
+
+Bluetooth printing must work without internet when the existing application permits the authorized local transaction.
+
+Use actual saved local financial information.
+
+Do not require Firebase connectivity merely to send a receipt to Bluetooth hardware.
+
+Where a locally saved transaction is awaiting synchronization, preserve and accurately represent the existing status.
+
+Do not falsely claim cloud confirmation.
+
+Do not print rejected or failed transactions as confirmed records.
+
+Do not create a separate printing-specific financial database.
+
+## 38. Security and privacy
+
+Enforce existing workspace and role authorization.
+
+Do not allow users to print transactions outside their authorized access.
+
+Invalidate or cancel sensitive pending print operations when the user logs out or changes workspace.
+
+Do not upload receipt bitmaps, printer identities or customer details to external printing services.
+
+Do not log sensitive receipt contents.
+
+Protect temporary receipt images and remove them appropriately.
+
+---
+
+# PHASE 6 — ACCEPTANCE TESTING AND RELEASE VERIFICATION
+
+## 39. Automated tests
+
+Use targeted verification after each phase.
+
+Required cases:
+
+### UI and Bluetooth
+
+- Printer Settings navigation.
+- No printer configured.
+- Bluetooth unavailable.
+- Bluetooth disabled.
+- Permission denied.
+- Discovery.
+- Pairing.
+- Connection success and failure.
+- Multiple printer profiles.
+- Default printer selection.
+- 58 mm and 80 mm configuration.
+- Test print.
+- Device-local preference isolation.
+
+### Unicode and receipts
+
+- English app and Tamil customer name.
+- Tamil app and English customer name.
+- Mixed Tamil/English names.
+- Tamil character shaping.
+- Rupee symbol.
+- Long business and customer names.
+- Dynamic business information.
+- Missing business address.
+- Optional content hidden without blank gaps.
+- Compact layout.
+- Large amounts.
+- Exact paise precision.
+- No clipped financial values.
+- No invented information.
+
+### Financial workflows
+
+- Fully paid work bill.
+- Partially paid work bill.
+- Unpaid work bill.
+- Historical Old Entry.
+- Full collection payment.
+- Partial collection payment.
+- Multiple-job allocation where supported.
+- Customer outstanding dues slip.
+- Successful save with failed printing.
+- Failed save with no printing.
+- Retry without duplicate financial entry.
+- Reprint without financial mutation.
+- Offline saved transaction.
+- Pending synchronization.
+- Rejected transaction.
+- Workspace isolation.
+- Existing Owner, Partner and Operator permissions.
+
+### Regression protection
+
+Verify preservation of:
+
+- All 11 PDF reports.
+- All 11 Excel reports.
+- Monthly Business Statement.
+- Customer Credit Dues.
+- Collection History.
+- Existing date filtering.
+- Existing cash balance logic.
+- Existing notification functionality.
+- Shared Partner permissions.
+- Frozen loan and settlement features.
+
+Run one complete regression and CI cycle near final release readiness.
+
+Do not repeatedly run every unrelated regression test after each minor UI adjustment.
+
+## 40. Physical printer verification
+
+The AI Studio browser simulator may not support real Bluetooth hardware access.
+
+Do not claim physical printing success from mocked or simulated Bluetooth transports.
+
+Provide an isolated hardware-testable Android build.
+
+Test the actual SRS588 and the customer's second printer.
+
+Verify:
+
+- Android discovery and pairing.
+- Direct Bluetooth connection.
+- Native printing without RawBT.
+- English printing.
+- Tamil printing.
+- Mixed-language names.
+- ₹ symbol.
+- 58 mm alignment.
+- 80 mm support on appropriate hardware.
+- Readability.
+- Compact paper consumption.
+- Automatic work bill printing.
+- Automatic payment receipt printing.
+- Customer outstanding dues printing.
+- Reprinting.
+- Offline printing.
+- Connection interruption recovery.
+- No duplicate financial records.
+
+If a printer requires a different protocol or manufacturer SDK, report the exact limitation.
+
+RawBT or another external printing application may be considered only as a separately approved fallback.
+
+## 41. Required completion evidence
+
+At the end of every phase, provide:
+
+1. Exact implementation scope completed.
+2. Changed-file inventory.
+3. Source baseline and commit identity.
+4. Actual rendered application screenshots.
+5. Comparison with the four supplied UI references.
+6. Receipt preview images when applicable.
+7. Targeted test results.
+8. Simulated versus physical hardware verification.
+9. Financial data protection verification.
+10. Unresolved blockers.
+11. Next-phase prerequisites.
+
+Do not provide only a theoretical completion summary.
+
+Do not claim customer release readiness while physical hardware or mandatory release verification remains incomplete.
+
+## 42. Final release protection
+
+Before any future printer release:
+
+- Confirm the reporting release baseline.
+- Confirm the highest distributed versionCode.
+- Verify GitHub CI.
+- Verify original package identity.
+- Verify original release signing certificate.
+- Confirm in-place upgrade compatibility.
+- Confirm existing local and cloud data remain protected.
+- Verify a recoverable backup procedure.
+- Complete physical-phone acceptance.
+
+Never install a debug-signed APK over an existing production installation.
+
+Never instruct the customer to uninstall their current application merely to install a printer test build.
+
+---
+
+# EXECUTION INSTRUCTIONS — CONTROLLED PHASE GATES
+
+This is the complete master implementation specification.
+
+Do not attempt to implement all phases simultaneously.
+
+Begin with Phase 0 and Phase 1 ONLY.
+
+Phase 1 may include the minimum Unicode raster renderer required for the synthetic printer compatibility test.
+
+Required first-phase deliverables:
+
+- Preserved reporting source archive.
+- Confirmed separate printer development snapshot.
+- Actual Account → Printer Settings navigation.
+- Actual Printer Settings main screen.
+- Printer discovery screen.
+- Professional phone-to-printer connecting UI.
+- Saved printer management.
+- 58 mm and 80 mm configuration.
+- Unicode compatibility test preview.
+- Native Bluetooth transport foundation.
+- Targeted verification results.
+- Safe physical printer testing instructions.
+
+Do not integrate printing into real financial save workflows during Phase 1.
+
+Stop after completing Phase 1.
+
+Report any hardware or environment limitations transparently.
+
+Wait for explicit approval before proceeding to Phase 2.
+
+Preserve all later requirements in the printer implementation roadmap.
+
+Do not modify production records, deploy Firebase changes, merge unfinished source into main or distribute a production APK without approval.
+
+Prompt Generated Date: 13-12-2026.

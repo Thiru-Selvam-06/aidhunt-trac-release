@@ -59,34 +59,48 @@ internal fun StatementProfitabilityCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             StatementCardTitle(
                 icon = Icons.Default.TrendingUp,
-                title = if (isTamil) "இருநிலை லாப சுருக்கம்" else "Dual Operating Profitability",
+                title = if (isTamil) "லாப சுருக்கம்" else "Profit Summary",
                 tint = Color(0xFF0F5132)
+            )
+            val displayedCollected = if (snapshot.metadata.period.isOverall) {
+                snapshot.collectionSummary.totalIncludingUndatedForOverall
+            } else {
+                snapshot.collectionSummary.datedTotalCollected
+            }
+            MetricBox(
+                label = if (isTamil) "வணிக லாபம்" else "Business Profit",
+                value = formatInr(profit.totalOperatingNet, currency),
+                hint = if (isTamil) "மொத்த வசூல் − மொத்த இயக்கச் செலவுகள்" else "Total Collected − Total Operating Expenses",
+                accent = if (profit.totalOperatingNet >= 0) Color(0xFF15803D) else Color(0xFFDC2626),
+                bg = Color(0xFFF0FDF4),
+                border = Color(0xFFBBF7D0),
+                modifier = Modifier.fillMaxWidth().testTag("statement_business_profit")
             )
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 MetricBox(
-                    label = if (isTamil) "ரொக்க நிகரம் மட்டும்" else "Cash-Only Net",
-                    value = formatInr(profit.cashOnlyNet, currency),
-                    hint = if (isTamil) "ரொக்க வசூல் − வணிகச் செலவு" else "Cash receipts − Business paid",
-                    accent = if (profit.cashOnlyNet >= 0) Color(0xFF15803D) else Color(0xFFDC2626),
-                    bg = Color(0xFFF0FDF4),
-                    border = Color(0xFFBBF7D0),
-                    modifier = Modifier.weight(1f).testTag("statement_cash_only_net")
-                )
-                MetricBox(
-                    label = if (isTamil) "மொத்த இயக்க நிகர லாபம்" else "Total Operating Net",
-                    value = formatInr(profit.totalOperatingNet, currency),
-                    hint = if (isTamil) "மொத்த வசூல் − மொத்த செலவுகள்" else "All receipts − All operating",
-                    accent = if (profit.totalOperatingNet >= 0) Color(0xFF0369A1) else Color(0xFFDC2626),
+                    label = if (isTamil) "மொத்த வசூல்" else "Total Collected",
+                    value = formatInr(displayedCollected, currency),
+                    hint = if (isTamil) "ரொக்கம் + UPI / வங்கி" else "Cash + Digital receipts",
+                    accent = Color(0xFF0369A1),
                     bg = Color(0xFFF0F9FF),
                     border = Color(0xFFBAE6FD),
-                    modifier = Modifier.weight(1f).testTag("statement_total_operating_net")
+                    modifier = Modifier.weight(1f).testTag("statement_total_collected")
+                )
+                MetricBox(
+                    label = if (isTamil) "மொத்த செலவுகள்" else "Total Operating Expenses",
+                    value = formatInr(profit.totalOperatingExpensesNet, currency),
+                    hint = if (isTamil) "ரொக்கம் + சொந்தச் செலவு" else "Business cash + personally paid",
+                    accent = Color(0xFFDC2626),
+                    bg = Color(0xFFFEF2F2),
+                    border = Color(0xFFFECACA),
+                    modifier = Modifier.weight(1f).testTag("statement_total_operating_expenses")
                 )
             }
             Text(
                 text = if (isTamil) {
-                    "பங்குதாரர் நேரடிச் செலவுகள் (I Paid) மொத்த இயக்க லாபத்தைக் குறைக்கும்; ஆனால் வணிக ரொக்கத்தை நேரடியாகக் குறைக்காது."
+                    "வணிக லாபம் அனைத்து இயக்கச் செலவுகளையும் கழித்த பிறகான தொகையாகும் (பங்குதாரர் எடுப்புகளுக்கு முன்)."
                 } else {
-                    "Personally funded (I Paid) expenses reduce Total Operating Net without reducing Business Cash."
+                    "Business Profit equals Total Collected minus all operating expenses (before Partner withdrawals and cash adjustments)."
                 },
                 fontSize = 11.5.sp,
                 color = Color(0xFF64748B)
@@ -235,56 +249,85 @@ internal fun StatementCashReconciliationCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             StatementCardTitle(
                 icon = Icons.Default.AccountBalanceWallet,
-                title = if (isTamil) "வணிக ரொக்கச் சமன்பாடு" else "Business Cash Reconciliation",
+                title = if (isTamil) "ரொக்க விவரம்" else "Cash Details",
                 tint = Color(0xFF0F5132)
             )
-            CashStatusRow(
-                label = if (isTamil) "தொடக்க ரொக்க இருப்பு" else "Opening Cash Balance",
-                status = cash.openingCashBalance,
-                currency = currency,
-                isTamil = isTamil,
-                testTag = "statement_opening_cash"
-            )
+            if (!snapshot.metadata.period.isOverall) {
+                CashStatusRow(
+                    label = if (isTamil) "தொடக்க ரொக்கம்" else "Opening Cash",
+                    status = cash.openingCashBalance,
+                    currency = currency,
+                    isTamil = isTamil,
+                    isClosing = false,
+                    testTag = "statement_opening_cash"
+                )
+            }
             StatementKeyValueRow(
-                label = if (isTamil) "+ உறுதிப்படுத்தப்பட்ட ரொக்க வரவு" else "+ Verified Cash Inflows",
+                label = if (isTamil) "+ பெற்ற ரொக்கம்" else "+ Cash received",
                 value = formatInr(cash.verifiedCashInflows, currency),
                 valueColor = Color(0xFF15803D)
             )
             StatementKeyValueRow(
-                label = if (isTamil) "− வணிக ரொக்கச் செலவு" else "− Business Cash Expenses",
+                label = if (isTamil) "− ரொக்கத்திலிருந்து செலுத்திய செலவுகள்" else "− Expenses paid from cash",
                 value = formatInr(cash.verifiedBusinessCashOutflows, currency),
                 valueColor = Color(0xFFDC2626)
             )
             StatementKeyValueRow(
-                label = if (isTamil) "− உறுதிப்படுத்தப்பட்ட எடுப்புகள்" else "− Verified Partner Withdrawals",
+                label = if (isTamil) "− பங்குதாரர்கள் எடுத்த தொகை" else "− Money taken by Partners",
                 value = formatInr(cash.verifiedWithdrawalsOutflows, currency),
                 valueColor = Color(0xFFD97706)
             )
             if (cash.verifiedCashAdjustments != 0.0 || cash.adjustmentsCount > 0) {
                 StatementKeyValueRow(
-                    label = if (isTamil) "± பண இருப்புத் திருத்தங்கள் (${cash.adjustmentsCount})" else "± Confirmed Cash Adjustments (${cash.adjustmentsCount})",
+                    label = if (isTamil) "± ரொக்க திருத்தங்கள் (${cash.adjustmentsCount})" else "± Cash corrections (${cash.adjustmentsCount})",
                     value = formatInr(cash.verifiedCashAdjustments, currency)
                 )
             }
             if (cash.verifiedStage3CashDelta != 0.0) {
                 StatementKeyValueRow(
-                    label = if (isTamil) "± கடன் / தீர்வு ரொக்க மாற்றம்" else "± Loan / Settlement Cash Delta",
+                    label = if (isTamil) "± கடன் / தீர்வு ரொக்க மாற்றம்" else "± Loan / settlement cash change",
                     value = formatInr(cash.verifiedStage3CashDelta, currency)
                 )
             }
             StatementKeyValueRow(
-                label = if (isTamil) "கால நிகர ரொக்க இயக்கம்" else "Verified Net Cash Movement",
+                label = if (isTamil) "ரொக்க அதிகரிப்பு / குறைவு" else "Cash increased or decreased",
                 value = formatInr(cash.verifiedNetCashMovement, currency),
                 valueColor = if (cash.verifiedNetCashMovement >= 0) Color(0xFF15803D) else Color(0xFFDC2626),
                 bold = true
             )
             HorizontalDivider(color = Color(0xFFF1F5F9))
             CashStatusRow(
-                label = if (isTamil) "இறுதி ரொக்க இருப்பு" else "Closing Cash Balance",
+                label = if (isTamil) "இறுதி ரொக்கம்" else "Closing Cash",
                 status = cash.closingCashBalance,
                 currency = currency,
                 isTamil = isTamil,
+                isClosing = true,
                 testTag = "statement_closing_cash"
+            )
+            val primaryCashReason = (cash.closingCashBalance as? CashBalanceStatus.Unverified)?.reasons?.firstOrNull()
+                ?: (cash.openingCashBalance as? CashBalanceStatus.Unverified)?.reasons?.firstOrNull()
+            if (primaryCashReason != null) {
+                Text(
+                    text = com.example.ui.util.PlainCashStatusFormatter.plainReasonDetail(primaryCashReason, isTamil),
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF64748B),
+                    modifier = Modifier.testTag("statement_cash_plain_explanation")
+                )
+            } else if (cash.openingCashBalance is CashBalanceStatus.Recorded || cash.closingCashBalance is CashBalanceStatus.Recorded) {
+                Text(
+                    text = com.example.ui.util.PlainCashStatusFormatter.recordedCashExplanation(
+                        isTamil = isTamil,
+                        isOverall = snapshot.metadata.period.isOverall
+                    ),
+                    fontSize = 11.5.sp,
+                    color = Color(0xFF475569),
+                    modifier = Modifier.testTag("statement_cash_plain_explanation")
+                )
+            }
+            com.example.ui.components.ViewBalanceDetailsCard(
+                breakdown = com.example.ui.util.UnifiedCashProjection.breakdownFromStatement(snapshot),
+                currency = currency,
+                isTamil = isTamil
             )
         }
     }
@@ -306,20 +349,20 @@ internal fun StatementPartnerAccountsCard(
         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
             StatementCardTitle(
                 icon = Icons.Default.Group,
-                title = if (isTamil) "பங்குதாரர் கால கணக்கு vs மொத்த உரிமை" else "Partner Period Account vs Cumulative Entitlement",
+                title = if (isTamil) "பங்குதாரர் கணக்குகள்" else "Partner Accounts",
                 tint = Color(0xFF7C3AED)
             )
             StatementKeyValueRow(
-                label = if (isTamil) "காலப் பகிர்வுக்குரிய லாபம்" else "Period Distributable Profit",
+                label = if (isTamil) "இந்தக் கால பகிர்வு லாபம்" else "Profit to share this period",
                 value = formatInr(partnerSummary.periodDistributableProfit, currency),
                 valueColor = Color(0xFF0F5132),
                 bold = true
             )
             Text(
                 text = if (isTamil) {
-                    "மொத்த பங்குதாரர் உரிமை (அனைத்து காலமும் — தேதி வடிகட்டியால் மாறாது)"
+                    "தேதி வடிகட்டியை மாற்றினாலும் அனைத்து கால மீதித் தொகை மாறாது."
                 } else {
-                    "Cumulative all-time Partner entitlement (invariant to report date filters)"
+                    "All-time remaining amounts stay the same even when you change the date filter."
                 },
                 fontSize = 11.sp,
                 color = Color(0xFF64748B)
@@ -331,7 +374,10 @@ internal fun StatementPartnerAccountsCard(
                     color = Color(0xFF64748B)
                 )
             } else {
+                val isMultiPartner = partnerSummary.periodAccounts.size > 1
                 partnerSummary.periodAccounts.forEach { acct ->
+                    val resolvedRole = com.example.ui.util.businessDisplayRole(acct.role, isMultiPartner)
+                    val localizedRole = com.example.data.auth.RoleUtils.getRoleDisplayName(resolvedRole, isTamil)
                     Surface(
                         shape = RoundedCornerShape(12.dp),
                         color = Color(0xFFF8FAFC),
@@ -341,7 +387,7 @@ internal fun StatementPartnerAccountsCard(
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                 Text(
-                                    text = "${acct.partnerName} (${acct.role})",
+                                    text = "${acct.partnerName} ($localizedRole)",
                                     fontSize = 13.5.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF0F172A)
@@ -354,22 +400,22 @@ internal fun StatementPartnerAccountsCard(
                                 )
                             }
                             StatementKeyValueRow(
-                                label = if (isTamil) "கால லாபப் பங்கு" else "Period Earned Profit Share",
+                                label = if (isTamil) "இந்தக் கால லாபப் பங்கு" else "Profit earned this period",
                                 value = formatInr(acct.periodEarnedProfitShare, currency)
                             )
                             StatementKeyValueRow(
-                                label = if (isTamil) "கால நேரடி முதலீடு (I Paid)" else "Period Personal Expense (I Paid)",
+                                label = if (isTamil) "சொந்தமாகச் செலுத்திய செலவுகள்" else "Personal expenses paid",
                                 value = formatInr(acct.periodPersonalInvestmentsIPaid, currency)
                             )
                             StatementKeyValueRow(
-                                label = if (isTamil) "கால எடுப்புகள்" else "Period Withdrawals",
+                                label = if (isTamil) "இந்தக் காலத்தில் எடுத்த தொகை" else "Money taken this period",
                                 value = formatInr(acct.periodTotalWithdrawals, currency),
                                 valueColor = Color(0xFFD97706)
                             )
                             StatementKeyValueRow(
-                                label = if (isTamil) "மொத்த எடுப்பு உரிமை (அனைத்து காலம்)" else "Cumulative Live Entitlement (All-Time)",
+                                label = if (isTamil) "அனைத்து கால மீதிப் பெற வேண்டிய தொகை" else "Remaining amount to receive — All time",
                                 value = formatInr(acct.cumulativeLiveEntitlement, currency),
-                                valueColor = Color(0xFF0F5132),
+                                valueColor = if (acct.cumulativeLiveEntitlement >= 0.0) Color(0xFF0F5132) else Color(0xFFDC2626),
                                 bold = true
                             )
                         }
@@ -457,6 +503,7 @@ private fun CashStatusRow(
     status: CashBalanceStatus,
     currency: String,
     isTamil: Boolean,
+    isClosing: Boolean = false,
     testTag: String
 ) {
     Row(
@@ -464,23 +511,58 @@ private fun CashStatusRow(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF0F172A))
+        Text(
+            text = label,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = Color(0xFF0F172A),
+            modifier = Modifier.weight(1f)
+        )
+        Spacer(modifier = Modifier.width(8.dp))
         when (status) {
-            is CashBalanceStatus.Verified -> Text(
-                text = formatInr(status.amount, currency),
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color(0xFF15803D)
-            )
+            is CashBalanceStatus.Verified -> Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = status.plainDisplayText(isTamil, { formatInr(it, currency) }, isClosing = isClosing),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = if (status.isReconstructed) Color(0xFF0369A1) else Color(0xFF15803D)
+                )
+                Text(
+                    text = com.example.ui.util.PlainCashStatusFormatter.statusBadgeLabel(status, isTamil),
+                    fontSize = 10.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (status.isReconstructed) Color(0xFF0369A1) else Color(0xFF15803D)
+                )
+            }
+            is CashBalanceStatus.Recorded -> Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = status.plainDisplayText(isTamil, { formatInr(it, currency) }, isClosing = isClosing),
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color(0xFF0F172A)
+                )
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = Color(0xFFE0F2FE)
+                ) {
+                    Text(
+                        text = com.example.ui.util.PlainCashStatusFormatter.statusBadgeLabel(status, isTamil),
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF0369A1),
+                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp)
+                    )
+                }
+            }
             is CashBalanceStatus.Unverified -> Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = Color(0xFFFEF3C7),
                 border = BorderStroke(1.dp, Color(0xFFF59E0B))
             ) {
                 Text(
-                    text = if (isTamil) "சரிபார்க்கப்படவில்லை" else "Unverified",
-                    fontSize = 11.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = status.plainDisplayText(isTamil, { formatInr(it, currency) }, isClosing = isClosing),
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
                     color = Color(0xFF92400E),
                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                 )

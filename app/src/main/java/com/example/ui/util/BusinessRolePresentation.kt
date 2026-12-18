@@ -24,6 +24,36 @@ fun hasActiveBusinessPartner(workspaceId: String, members: List<WorkspaceMember>
 fun hasBusinessPartnershipHistory(workspaceId: String, members: List<WorkspaceMember>): Boolean =
     members.any { it.isPartnerIn(workspaceId) && (it.status.equals("ACTIVE", true) || it.status.equals("REMOVED", true)) }
 
+/**
+ * Canonical workspace-aware display role resolver for UI, reporting projections, PDF, Excel,
+ * and receipts. Presentation ONLY — never use for security, Firestore Rules, or authorization.
+ *
+ * - Partnership workspace (any active/removed Partner or >1 owner/partner): Owner -> Partner
+ * - Single-owner workspace: Owner -> Owner
+ * - Operator: always Operator
+ */
+fun resolveWorkspaceDisplayRole(
+    role: String?,
+    workspaceId: String,
+    members: List<WorkspaceMember>,
+    isTamil: Boolean = false
+): String {
+    val cleanRole = role?.trim().orEmpty()
+    if (cleanRole.isBlank()) return ""
+    val normalized = RoleUtils.normalizeRole(cleanRole)
+    val cleanWs = workspaceId.trim()
+    val hasPartnership = cleanWs.isNotBlank() && (
+        hasBusinessPartnershipHistory(cleanWs, members) ||
+            members.count {
+                it.workspaceId == cleanWs &&
+                    (it.status.equals("ACTIVE", true) || it.status.equals("REMOVED", true)) &&
+                    RoleUtils.normalizeRole(it.role) in setOf(RoleUtils.ROLE_OWNER, RoleUtils.ROLE_PARTNER)
+            } > 1
+        )
+    val displayRoleCode = businessDisplayRole(normalized, hasPartnership)
+    return RoleUtils.getRoleDisplayName(displayRoleCode, isTamil)
+}
+
 /** A fresh device uses the retained membership; the local observation also survives offline. */
 @Composable
 fun rememberBusinessPartnership(workspaceId: String, members: List<WorkspaceMember>): Boolean {

@@ -1,6 +1,6 @@
-# TRAC 1.0.18 developer configuration handoff
+# TRAC 1.0.19 developer configuration handoff
 
-The selected application source is `924a6d00f2ea90ee533fa7eaf6808e670073fda6`, restored on main by `767ec8aba5876ee187d13252c932c0733866807a`. This handoff adds configuration references only. It does not change app code, version, calculations, synchronization, Rules or customer data.
+The selected application source baseline is `924a6d00f2ea90ee533fa7eaf6808e670073fda6` (restored on main by `767ec8aba5876ee187d13252c932c0733866807a` / verified main `8d3398b039136443dbd5deccf160d221b5f2c36d`), updated for the 1.0.19 (versionCode 20) Phases 1–4 reporting/PDF/Excel release candidate. This handoff preserves all private-file exclusions, signing validation, Room v24 schema/migrations, production Firebase project `trac-aidhunt`, synchronization queues, permissions, and frozen loan/settlement gates.
 
 ## What is included
 
@@ -67,7 +67,7 @@ Firebase documents its Android configuration as public project/app identifiers, 
 
 ## Produce an update signed by the original owner
 
-The product is **1.0.18 / versionCode 19**. Release signing is mandatory; the build has no debug-key fallback. The verified original certificate SHA256 is:
+The product is **1.0.19 / versionCode 20**. Release signing is mandatory; the build has no debug-key fallback. The verified original certificate SHA256 is:
 
 ```text
 ae954fdb33bb43c6781a6e91f615ea8c7861e4a8c5d65a5c0ea878c693db20a5

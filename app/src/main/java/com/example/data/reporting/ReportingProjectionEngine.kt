@@ -22,6 +22,7 @@ import com.example.ui.util.equalMoneyShares
 import com.example.ui.util.isEqualShareAllocation
 import com.example.ui.util.percentageMoneyShares
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.Calendar
 
 /**
@@ -340,35 +341,53 @@ object ReportingProjectionEngine {
             ambiguousAllocationsAmount = roundMoney(ambiguousPayments.sumOf { it.amount })
         )
 
-        // 8. Cash Reconciliation (Period movements always computed cleanly; Opening/Closing verified ONLY when complete + confirmed)
+        // 8. Cash Reconciliation (Always whole-workspace confirmed cash movements in exact paise, invariant to UI display filters)
         val adjustmentsInPeriod = partitioned.confirmedCashEdits.filter {
             it.confirmedAt > 0L && periodRange.containsDated(it.confirmedAt)
         }.sortedWith(compareBy<CashBalanceEdit> { it.confirmedAt }.thenBy { it.revision })
 
-        val stage3CashDeltaInPeriod = stage3CashDeltaForRange(
+        val stage3CashDeltaPaise = stage3CashDeltaPaiseForRange(
             range = periodRange,
             loans = partitioned.confirmedLoans,
             repayments = partitioned.confirmedLoanRepayments,
             settlements = partitioned.confirmedSettlementRepayments
         )
+        val stage3CashDeltaInPeriod = paiseToRupees(stage3CashDeltaPaise)
 
-        val verifiedCashInPeriod = if (periodRange.isOverall) {
-            roundMoney(cashCollectedInPeriod + undatedLegacyCash +
-                undatedExplicitPayments.filter { it.paymentMethod.trim().equals("Cash", true) }.sumOf { it.amount })
-        } else {
-            cashCollectedInPeriod
-        }
-        val verifiedBizOutInPeriod = businessPaidNet
-        val verifiedWithdrawalsInPeriod = if (periodRange.isOverall) {
-            roundMoney(withdrawalSummary.totalWithdrawals + undatedWithdrawals.sumOf { it.amount })
-        } else {
-            withdrawalSummary.totalWithdrawals
-        }
-        val verifiedAdjDeltaInPeriod = roundMoney(adjustmentsInPeriod.sumOf { it.deltaPaise } / 100.0)
-        val netCashMovementInPeriod = roundMoney(
-            verifiedCashInPeriod - verifiedBizOutInPeriod - verifiedWithdrawalsInPeriod +
-                verifiedAdjDeltaInPeriod + stage3CashDeltaInPeriod
-        )
+        val wsDatedCashInPaise = allActivePayments
+            .filter { it.paymentMethod.trim().equals("Cash", true) && it.collectedAt > 0L && periodRange.containsDated(it.collectedAt) }
+            .sumOf { moneyToPaise(it.amount) }
+        val wsUndatedCashInPaise = if (periodRange.isOverall) {
+            moneyToPaise(undatedLegacyCash) + undatedExplicitPayments
+                .filter { it.paymentMethod.trim().equals("Cash", true) }
+                .sumOf { moneyToPaise(it.amount) }
+        } else 0L
+        val verifiedCashInPaise = wsDatedCashInPaise + wsUndatedCashInPaise
+        val verifiedCashInPeriod = paiseToRupees(verifiedCashInPaise)
+
+        val wsDatedBizOutPaise = partitioned.confirmedExpenses
+            .filter { ExpenseAnalytics.fundingKey(it) == "BUSINESS" && it.dateTimestamp > 0L && periodRange.containsDated(it.dateTimestamp) }
+            .sumOf { moneyToPaise(it.amount) }
+        val wsUndatedBizOutPaise = if (periodRange.isOverall) {
+            undatedExpenses.filter { ExpenseAnalytics.fundingKey(it) == "BUSINESS" }.sumOf { moneyToPaise(it.amount) }
+        } else 0L
+        val verifiedBizOutPaise = wsDatedBizOutPaise + wsUndatedBizOutPaise
+        val verifiedBizOutInPeriod = paiseToRupees(verifiedBizOutPaise)
+
+        val wsDatedWithdrawalsPaise = partitioned.confirmedWithdrawals
+            .filter { it.timestamp > 0L && periodRange.containsDated(it.timestamp) }
+            .sumOf { moneyToPaise(it.amount) }
+        val wsUndatedWithdrawalsPaise = if (periodRange.isOverall) {
+            undatedWithdrawals.sumOf { moneyToPaise(it.amount) }
+        } else 0L
+        val verifiedWithdrawalsPaise = wsDatedWithdrawalsPaise + wsUndatedWithdrawalsPaise
+        val verifiedWithdrawalsInPeriod = paiseToRupees(verifiedWithdrawalsPaise)
+
+        val verifiedAdjDeltaPaise = adjustmentsInPeriod.sumOf { it.deltaPaise }
+        val verifiedAdjDeltaInPeriod = paiseToRupees(verifiedAdjDeltaPaise)
+        val netCashMovementPaise = verifiedCashInPaise - verifiedBizOutPaise - verifiedWithdrawalsPaise +
+            verifiedAdjDeltaPaise + stage3CashDeltaPaise
+        val netCashMovementInPeriod = paiseToRupees(netCashMovementPaise)
 
         val (openingCashStatus, closingCashStatus, unverifiedReasons) = evaluateCashVerification(
             input = input,
@@ -383,7 +402,8 @@ object ReportingProjectionEngine {
             confirmedLoans = partitioned.confirmedLoans,
             confirmedLoanRepayments = partitioned.confirmedLoanRepayments,
             confirmedSettlements = partitioned.confirmedSettlementRepayments,
-            netCashMovementInPeriod = netCashMovementInPeriod
+            adjustmentsInPeriodCount = adjustmentsInPeriod.size,
+            netCashMovementPaise = netCashMovementPaise
         )
 
         val cashReconciliation = CashReconciliationSummary(
@@ -467,9 +487,8 @@ object ReportingProjectionEngine {
             datedWorkJobsInPeriod = datedWorkJobsInPeriod,
             datedExpensesInPeriod = datedExpensesInPeriod,
             datedWithdrawalsInPeriod = datedWithdrawalsInPeriod,
-            openingCashStatus = openingCashStatus,
+            undatedDisclosure = undatedDisclosure,
             closingCashStatus = closingCashStatus,
-            unverifiedReasons = unverifiedReasons,
             partnerLookup = partnerLookup
         )
 
@@ -489,7 +508,13 @@ object ReportingProjectionEngine {
             period = periodRange,
             generatedAtMillis = nowMillis,
             activeFilters = filterCriteria,
-            reportingCriteriaNotes = buildCriteriaNotes(input.isTamil, periodRange, disclosure)
+            reportingCriteriaNotes = buildCriteriaNotes(
+                isTamil = input.isTamil,
+                periodRange = periodRange,
+                disclosure = disclosure,
+                openingStatus = openingCashStatus,
+                closingStatus = closingCashStatus
+            )
         )
 
         return MonthlyBusinessStatementSnapshot(
@@ -554,33 +579,37 @@ object ReportingProjectionEngine {
             val eRows = expensesByBucket[key].orEmpty()
             val wdRows = withdrawalsByBucket[key].orEmpty()
 
-            val cashColl = roundMoney(cRows.filter { it.isCash }.sumOf { it.amount })
-            val nonCashColl = roundMoney(cRows.filterNot { it.isCash }.sumOf { it.amount })
-            val totalColl = roundMoney(cashColl + nonCashColl)
+            val workBilledPaise = wRows.sumOf { moneyToPaise(it.totalBilled) }
+            val cashCollPaise = cRows.filter { it.isCash }.sumOf { moneyToPaise(it.amount) }
+            val nonCashCollPaise = cRows.filterNot { it.isCash }.sumOf { moneyToPaise(it.amount) }
+            val totalCollPaise = cashCollPaise + nonCashCollPaise
 
-            val bizExp = roundMoney(eRows.filter { it.fundingKey == "BUSINESS" }.sumOf { it.amount })
-            val personalExp = roundMoney(eRows.filter { it.fundingKey == "PERSONAL" }.sumOf { it.amount })
-            val loanExp = roundMoney(eRows.filter { it.fundingKey == "EXTERNAL_LOAN" }.sumOf { it.amount })
-            val totalExp = roundMoney(eRows.sumOf { it.amount })
-            val wTotal = roundMoney(wdRows.sumOf { it.amount })
+            val bizExpPaise = eRows.filter { it.fundingKey == "BUSINESS" }.sumOf { moneyToPaise(it.amount) }
+            val personalExpPaise = eRows.filter { it.fundingKey == "PERSONAL" }.sumOf { moneyToPaise(it.amount) }
+            val loanExpPaise = eRows.filter { it.fundingKey == "EXTERNAL_LOAN" }.sumOf { moneyToPaise(it.amount) }
+            val totalExpPaise = eRows.sumOf { moneyToPaise(it.amount) }
+            val wTotalPaise = wdRows.sumOf { moneyToPaise(it.amount) }
 
             BalanceSheetPeriodBucket(
                 key = key.toString(),
                 titleEn = ReportTimeZone.formatDate(key, false, patternEn),
                 titleTa = ReportTimeZone.formatDate(key, true, patternTa),
                 periodStartMillis = key,
-                workBilled = roundMoney(wRows.sumOf { it.totalBilled }),
-                cashCollected = cashColl,
-                nonCashCollected = nonCashColl,
-                totalCollected = totalColl,
-                businessPaidExpensesNet = bizExp,
-                personallyFundedExpensesNet = personalExp,
-                loanFundedExpensesNet = loanExp,
-                totalOperatingExpensesNet = totalExp,
-                withdrawalsTotal = wTotal,
-                cashOnlyNet = roundMoney(cashColl - bizExp),
-                totalOperatingNet = roundMoney(totalColl - totalExp),
-                netCashMovement = roundMoney(cashColl - bizExp - wTotal)
+                workBilled = paiseToRupees(workBilledPaise),
+                cashCollected = paiseToRupees(cashCollPaise),
+                nonCashCollected = paiseToRupees(nonCashCollPaise),
+                totalCollected = paiseToRupees(totalCollPaise),
+                businessPaidExpensesNet = paiseToRupees(bizExpPaise),
+                personallyFundedExpensesNet = paiseToRupees(personalExpPaise),
+                loanFundedExpensesNet = paiseToRupees(loanExpPaise),
+                totalOperatingExpensesNet = paiseToRupees(totalExpPaise),
+                withdrawalsTotal = paiseToRupees(wTotalPaise),
+                cashOnlyNet = paiseToRupees(cashCollPaise - bizExpPaise),
+                totalOperatingNet = paiseToRupees(totalCollPaise - totalExpPaise),
+                netCashMovement = paiseToRupees(cashCollPaise - bizExpPaise - wTotalPaise),
+                workRows = wRows,
+                collectionRows = cRows,
+                expenseRows = eRows
             )
         }
 
@@ -590,7 +619,10 @@ object ReportingProjectionEngine {
             buckets = buckets,
             profitability = statement.profitability,
             cashReconciliation = statement.cashReconciliation,
-            disclosure = statement.disclosure
+            disclosure = statement.disclosure,
+            workSummary = statement.workSummary,
+            collectionSummary = statement.collectionSummary,
+            expenseSummary = statement.expenseSummary
         )
     }
 
@@ -640,16 +672,26 @@ object ReportingProjectionEngine {
         }
 
         val resolvedScope = scope.copy(workspaceId = workspaceId)
+        val scopedMembers = input.workspaceMembers.filter { it.workspaceId == workspaceId }
         val partnerBreakdowns = if (workspaceId.isBlank()) emptyList() else {
             FinancialCalculationEngine.calculatePartnerBreakdown(
                 jobs = confirmedJobs,
                 expenses = confirmedExpenses,
                 withdrawals = confirmedWithdrawals,
                 partners = input.partners.filter { it.workspaceId == workspaceId },
-                workspaceMembers = input.workspaceMembers.filter { it.workspaceId == workspaceId },
+                workspaceMembers = scopedMembers,
                 scope = resolvedScope,
                 preserveUnresolvedUids = true
-            )
+            ).map { row ->
+                row.copy(
+                    role = com.example.ui.util.resolveWorkspaceDisplayRole(
+                        role = row.role,
+                        workspaceId = workspaceId,
+                        members = scopedMembers,
+                        isTamil = false
+                    )
+                )
+            }
         }
 
         val range = periodSpec.resolve(nowMillis)
@@ -660,8 +702,6 @@ object ReportingProjectionEngine {
             inPeriod && (selectedMemberUid.isNullOrBlank() || selectedMemberUid == "All" || attributedPartnerUid(job) == selectedMemberUid)
         }
 
-        val cashStateUnconfirmed = input.cashBalanceState.enabled &&
-            (!input.cashBalanceState.loaded || !input.cashBalanceState.confirmed || input.cashBalanceState.error.isNotBlank())
         val baseAvailableCash = if (workspaceId.isBlank()) 0.0 else {
             FinancialCalculationEngine.cashAvailableWithStage3(
                 payments = confirmedPayments,
@@ -674,13 +714,17 @@ object ReportingProjectionEngine {
                 settlementRepayments = confirmedSetReps
             )
         }
-        val confirmedAdjustmentDelta = if (cashStateUnconfirmed) 0.0 else {
-            roundMoney(input.cashBalanceState.edits.filter { it.workspaceId == workspaceId && it.confirmedAt > 0L }.sumOf { it.deltaPaise } / 100.0)
-        }
-        val availableBusinessCash = if (statement.cashReconciliation.closingCashBalance is CashBalanceStatus.Verified) {
+        val unifiedCash = com.example.ui.util.UnifiedCashProjection.project(
+            workspaceId = workspaceId,
+            baseCalculatedCash = baseAvailableCash,
+            cashState = input.cashBalanceState
+        )
+        val availableBusinessCash = if (statement.metadata.period.isOverall &&
+            statement.cashReconciliation.closingCashBalance is CashBalanceStatus.Verified
+        ) {
             statement.cashReconciliation.closingCashBalance.amount
         } else {
-            roundMoney(baseAvailableCash + confirmedAdjustmentDelta)
+            unifiedCash.authoritativeAvailableCash
         }
 
         return BusinessOverviewSnapshot(
@@ -819,7 +863,9 @@ object ReportingProjectionEngine {
             nowMillis = nowMillis
         )
         val pending = partitioned?.pendingDisclosure ?: PendingAndRejectedDisclosure()
-        val cashRef = if (statement.cashReconciliation.closingCashBalance is CashBalanceStatus.Verified) {
+        val cashRef = if (statement.metadata.period.isOverall &&
+            statement.cashReconciliation.closingCashBalance is CashBalanceStatus.Verified
+        ) {
             statement.cashReconciliation.closingCashBalance.amount
         } else {
             statement.partnerSummary.cumulativeBorrowingOverview.confirmedCash
@@ -981,14 +1027,15 @@ object ReportingProjectionEngine {
         }
 
         val cashState = input.cashBalanceState
-        val scopedEdits = cashState.edits.filter { it.workspaceId == workspaceId && it.confirmedAt > 0L }
+        val unifiedCash = com.example.ui.util.UnifiedCashProjection.project(
+            workspaceId = workspaceId,
+            baseCalculatedCash = 0.0,
+            cashState = cashState
+        )
         val cashStateUnconfirmed = cashState.enabled &&
-            (!cashState.loaded || !cashState.confirmed || cashState.error.isNotBlank())
-        val (confirmedEdits, pendingAdjDelta) = if (cashStateUnconfirmed) {
-            emptyList<CashBalanceEdit>() to roundMoney(scopedEdits.sumOf { it.deltaPaise } / 100.0)
-        } else {
-            scopedEdits to 0.0
-        }
+            (!cashState.loaded || (!cashState.confirmed && !cashState.servedFromCache) || cashState.error.isNotBlank())
+        val confirmedEdits = unifiedCash.confirmedEdits
+        val pendingAdjDelta = unifiedCash.pendingCashAdjustmentDelta
 
         val disclosure = PendingAndRejectedDisclosure(
             pendingJobCount = unconfirmedJobs.size,
@@ -1032,90 +1079,399 @@ object ReportingProjectionEngine {
         confirmedLoans: List<ExternalLoanEntity>,
         confirmedLoanRepayments: List<ExternalLoanRepaymentEntity>,
         confirmedSettlements: List<SettlementRepaymentEntity>,
-        netCashMovementInPeriod: Double
+        adjustmentsInPeriodCount: Int,
+        netCashMovementPaise: Long
     ): Triple<CashBalanceStatus, CashBalanceStatus, List<UnverifiedCashReason>> {
-        val reasons = linkedSetOf<UnverifiedCashReason>()
+        val workspaceId = input.workspaceId.trim()
         val basis = input.openingBalanceBasis
-        if (basis !is OpeningBalanceBasis.VerifiedBaseline) {
-            reasons.add(UnverifiedCashReason.UNKNOWN_OPENING_BALANCE)
-        }
-        if (undatedDisclosure.undatedLegacyReceiptsCount > 0 || undatedDisclosure.undatedExplicitPaymentsCount > 0) {
-            reasons.add(UnverifiedCashReason.UNDATED_LEGACY_RECEIPTS)
-        }
-        if (undatedDisclosure.undatedExpensesCount > 0 || undatedDisclosure.undatedWithdrawalsCount > 0) {
-            reasons.add(UnverifiedCashReason.UNDATED_TRANSACTIONS)
-        }
-        if (undatedDisclosure.ambiguousAllocationsCount > 0) {
-            reasons.add(UnverifiedCashReason.AMBIGUOUS_ALLOCATIONS)
-        }
-        if (pendingDisclosure.hasPending) {
-            if (pendingDisclosure.cashAdjustmentUnconfirmed) {
-                reasons.add(UnverifiedCashReason.CASH_ADJUSTMENTS_UNCONFIRMED)
+        val sharedConfirmations = input.cashConfirmations
+            .filter {
+                it.workspaceId == workspaceId &&
+                    it.isSharedAuthoritative &&
+                    it.effectiveAtMillis > 0L
             }
-            if (pendingDisclosure.pendingStage3Count > 0) {
-                reasons.add(UnverifiedCashReason.STAGE3_FINANCING_UNSYNCED)
-            }
+            .distinctBy { it.confirmationId.ifBlank { "${it.effectiveAtMillis}_${it.confirmedAmountPaise}" } }
+            .sortedWith(compareBy<DatedCashConfirmation> { it.effectiveAtMillis }.thenBy { it.includedAdjustmentRevision })
+
+        // Sync/operational blockers that affect current or post-anchor calculations
+        val operationalBlockers = linkedSetOf<UnverifiedCashReason>().apply {
+            if (pendingDisclosure.cashAdjustmentUnconfirmed || !cashConfirmed) add(UnverifiedCashReason.CASH_ADJUSTMENTS_UNCONFIRMED)
+            if (pendingDisclosure.pendingStage3Count > 0) add(UnverifiedCashReason.STAGE3_FINANCING_UNSYNCED)
             if (pendingDisclosure.pendingJobCount > 0 || pendingDisclosure.pendingPaymentCount > 0 ||
                 pendingDisclosure.pendingExpenseCount > 0 || pendingDisclosure.pendingWithdrawalCount > 0 ||
                 pendingDisclosure.pendingQueueOpCount > 0
-            ) {
-                reasons.add(UnverifiedCashReason.PENDING_SYNC_OPERATIONS)
+            ) add(UnverifiedCashReason.PENDING_SYNC_OPERATIONS)
+            if (pendingDisclosure.needsReview) add(UnverifiedCashReason.REJECTED_OPERATIONS_NEED_REVIEW)
+        }
+        val historicalCompletenessBlockers = linkedSetOf<UnverifiedCashReason>().apply {
+            if (undatedDisclosure.undatedLegacyReceiptsCount > 0 || undatedDisclosure.undatedExplicitPaymentsCount > 0) {
+                add(UnverifiedCashReason.UNDATED_LEGACY_RECEIPTS)
+            }
+            if (undatedDisclosure.undatedExpensesCount > 0 || undatedDisclosure.undatedWithdrawalsCount > 0) {
+                add(UnverifiedCashReason.UNDATED_TRANSACTIONS)
+            }
+            if (undatedDisclosure.ambiguousAllocationsCount > 0) {
+                add(UnverifiedCashReason.AMBIGUOUS_ALLOCATIONS)
             }
         }
-        if (pendingDisclosure.needsReview) {
-            reasons.add(UnverifiedCashReason.REJECTED_OPERATIONS_NEED_REVIEW)
-        }
-        if (!cashConfirmed) {
-            reasons.add(UnverifiedCashReason.CASH_ADJUSTMENTS_UNCONFIRMED)
+
+        // Exact paise helper: net confirmed cash movement in specified timestamp window
+        fun movementBetweenPaise(
+            fromMillis: Long,
+            includeFrom: Boolean,
+            toMillis: Long,
+            includeTo: Boolean,
+            minAdjustmentRevisionExclusive: Long? = null,
+            maxAdjustmentRevisionInclusive: Long? = null
+        ): Long {
+            fun inWindow(ts: Long): Boolean {
+                if (ts <= 0L) return false
+                val afterStart = if (includeFrom) ts >= fromMillis else ts > fromMillis
+                val beforeEnd = if (includeTo) ts <= toMillis else ts < toMillis
+                return afterStart && beforeEnd
+            }
+            val cashIn = allActivePayments.filter {
+                it.paymentMethod.trim().equals("Cash", true) && inWindow(it.collectedAt)
+            }.sumOf { moneyToPaise(it.amount) }
+            val bizOut = allConfirmedExpenses.filter {
+                ExpenseAnalytics.fundingKey(it) == "BUSINESS" && inWindow(it.dateTimestamp)
+            }.sumOf { moneyToPaise(it.amount) }
+            val wdOut = allConfirmedWithdrawals.filter {
+                inWindow(it.timestamp)
+            }.sumOf { moneyToPaise(it.amount) }
+            val adjDelta = confirmedEdits.filter { edit ->
+                val revOkMin = minAdjustmentRevisionExclusive == null || edit.revision > minAdjustmentRevisionExclusive
+                val revOkMax = maxAdjustmentRevisionInclusive == null || edit.revision <= maxAdjustmentRevisionInclusive
+                inWindow(edit.confirmedAt) && revOkMin && revOkMax
+            }.sumOf { it.deltaPaise }
+            val loanIn = confirmedLoans.filter {
+                it.destination == "BUSINESS_CASH" && inWindow(if (it.loanDateMillis > 0L) it.loanDateMillis else it.createdAt)
+            }.sumOf { moneyToPaise(it.principalAmount) }
+            val loanOut = confirmedLoanRepayments.filter {
+                it.source == "BUSINESS_CASH" && inWindow(if (it.repaidAt > 0L) it.repaidAt else it.createdAt)
+            }.sumOf { moneyToPaise(it.totalPaid) }
+            val settleIn = confirmedSettlements.filter {
+                it.status == "CONFIRMED" && it.mode in setOf("INTO_BUSINESS", "INTO_BUSINESS_FOR_PARTNER") &&
+                    inWindow(if (it.confirmedAt > 0L) it.confirmedAt else it.paidAt)
+            }.sumOf { moneyToPaise(it.amount) }
+            return cashIn - bizOut - wdOut + adjDelta + (loanIn - loanOut + settleIn)
         }
 
-        // Historical opening cash can only be verified when an explicit verified baseline is provided
-        // AND no global historical uncertainty prevents reconstructing the balance prior to period.startMillis.
-        val openingBlockers = reasons.filter { reason ->
-            reason != UnverifiedCashReason.CASH_ADJUSTMENTS_UNCONFIRMED || !periodRange.isOverall
+        fun hasPriorCashActivity(beforeStartMillis: Long): Boolean {
+            val anyPay = allActivePayments.any { it.paymentMethod.trim().equals("Cash", true) && it.collectedAt in 1L until beforeStartMillis }
+            val anyExp = allConfirmedExpenses.any { ExpenseAnalytics.fundingKey(it) == "BUSINESS" && it.dateTimestamp in 1L until beforeStartMillis }
+            val anyWd = allConfirmedWithdrawals.any { it.timestamp in 1L until beforeStartMillis }
+            val anyAdj = confirmedEdits.any { it.confirmedAt in 1L until beforeStartMillis }
+            val anyLoan = confirmedLoans.any { it.destination == "BUSINESS_CASH" && (if (it.loanDateMillis > 0L) it.loanDateMillis else it.createdAt) in 1L until beforeStartMillis }
+            val anyRepay = confirmedLoanRepayments.any { it.source == "BUSINESS_CASH" && (if (it.repaidAt > 0L) it.repaidAt else it.createdAt) in 1L until beforeStartMillis }
+            val anySet = confirmedSettlements.any {
+                it.status == "CONFIRMED" && it.mode in setOf("INTO_BUSINESS", "INTO_BUSINESS_FOR_PARTNER") &&
+                    (if (it.confirmedAt > 0L) it.confirmedAt else it.paidAt) in 1L until beforeStartMillis
+            }
+            return anyPay || anyExp || anyWd || anyAdj || anyLoan || anyRepay || anySet
         }
 
-        if (basis !is OpeningBalanceBasis.VerifiedBaseline || openingBlockers.isNotEmpty()) {
-            val allReasons = reasons.toList().ifEmpty { listOf(UnverifiedCashReason.UNKNOWN_OPENING_BALANCE) }
-            return Triple(
-                CashBalanceStatus.Unverified(allReasons),
-                CashBalanceStatus.Unverified(allReasons),
-                allReasons
+        // Helper: detect backdated cash transactions created AFTER a dated confirmation but dated at or before it
+        fun hasBackdatedChangeFor(anchor: DatedCashConfirmation): Boolean {
+            val anchorTs = anchor.effectiveAtMillis
+            val backdatedPayment = allActivePayments.any {
+                it.paymentMethod.trim().equals("Cash", true) &&
+                    it.collectedAt in 1L..anchorTs &&
+                    it.createdAt > anchorTs
+            }
+            val backdatedExpense = allConfirmedExpenses.any {
+                ExpenseAnalytics.fundingKey(it) == "BUSINESS" &&
+                    it.dateTimestamp in 1L..anchorTs &&
+                    it.createdAt > anchorTs
+            }
+            val backdatedWithdrawal = allConfirmedWithdrawals.any {
+                it.timestamp in 1L..anchorTs &&
+                    it.createdAt > anchorTs
+            }
+            return backdatedPayment || backdatedExpense || backdatedWithdrawal
+        }
+
+        // PATH 1: Explicit VerifiedBaseline supplied
+        if (basis is OpeningBalanceBasis.VerifiedBaseline) {
+            val allGlobalBlockers = (historicalCompletenessBlockers + operationalBlockers).distinct()
+            val openingBlockers = allGlobalBlockers.filter { reason ->
+                reason != UnverifiedCashReason.CASH_ADJUSTMENTS_UNCONFIRMED || !periodRange.isOverall
+            }
+            if (openingBlockers.isNotEmpty()) {
+                val allReasons = allGlobalBlockers.ifEmpty { listOf(UnverifiedCashReason.UNKNOWN_OPENING_BALANCE) }
+                return Triple(
+                    CashBalanceStatus.Unverified(allReasons),
+                    CashBalanceStatus.Unverified(allReasons),
+                    allReasons
+                )
+            }
+            val priorCashPaise = if (periodRange.isOverall) {
+                0L
+            } else {
+                movementBetweenPaise(
+                    fromMillis = Long.MIN_VALUE,
+                    includeFrom = false,
+                    toMillis = periodRange.startMillis!!,
+                    includeTo = false
+                )
+            }
+            val openingPaise = moneyToPaise(basis.openingCash) + priorCashPaise
+            val openingStatus = CashBalanceStatus.Verified(paiseToRupees(openingPaise))
+            val closingStatus = if (allGlobalBlockers.isNotEmpty()) {
+                CashBalanceStatus.Unverified(allGlobalBlockers)
+            } else {
+                CashBalanceStatus.Verified(paiseToRupees(openingPaise + netCashMovementPaise))
+            }
+            return Triple(openingStatus, closingStatus, allGlobalBlockers)
+        }
+
+        // PATH 2: Shared Dated Cash Confirmations (authoritative cloud confirmations only — never device-local!)
+        if (sharedConfirmations.isNotEmpty()) {
+            val effectiveReasons = linkedSetOf<UnverifiedCashReason>()
+            if (periodRange.isOverall) {
+                // Start of TRAC ledger history is Recorded(0.0); never claims physical pre-TRAC drawer was Verified(0)
+                val ambiguousOnly = listOfNotNull(
+                    UnverifiedCashReason.AMBIGUOUS_ALLOCATIONS.takeIf { undatedDisclosure.ambiguousAllocationsCount > 0 }
+                )
+                val openingBlockers = (operationalBlockers + ambiguousOnly).distinct()
+                val openingStatus: CashBalanceStatus = if (openingBlockers.isEmpty()) {
+                    CashBalanceStatus.Recorded(
+                        amount = 0.0,
+                        includesPrePeriodHistory = false,
+                        includesAdjustmentsCount = 0
+                    )
+                } else {
+                    effectiveReasons.addAll(openingBlockers)
+                    CashBalanceStatus.Unverified(openingBlockers)
+                }
+                val latestAnchor = sharedConfirmations.last()
+                val backdated = hasBackdatedChangeFor(latestAnchor)
+                val closingBlockers = linkedSetOf<UnverifiedCashReason>().apply {
+                    addAll(operationalBlockers)
+                    if (backdated) add(UnverifiedCashReason.BACKDATED_CHANGE_AFTER_CONFIRMATION)
+                }
+                val closingStatus = if (closingBlockers.isEmpty()) {
+                    val forwardAfterAnchorPaise = movementBetweenPaise(
+                        fromMillis = latestAnchor.effectiveAtMillis,
+                        includeFrom = false,
+                        toMillis = Long.MAX_VALUE,
+                        includeTo = true,
+                        minAdjustmentRevisionExclusive = latestAnchor.includedAdjustmentRevision.takeIf { it > 0L }
+                    )
+                    CashBalanceStatus.Verified(
+                        amount = paiseToRupees(latestAnchor.confirmedAmountPaise + forwardAfterAnchorPaise),
+                        isReconstructed = false,
+                        referenceTimestampMillis = latestAnchor.effectiveAtMillis
+                    )
+                } else {
+                    effectiveReasons.addAll(closingBlockers)
+                    CashBalanceStatus.Unverified(closingBlockers.toList())
+                }
+                return Triple(openingStatus, closingStatus, effectiveReasons.toList())
+            } else {
+                val startMillis = periodRange.startMillis!!
+                val endExclusiveMillis = periodRange.endExclusiveMillis!!
+
+                // 2a. Opening cash for [startMillis, endExclusiveMillis)
+                val priorAnchor = sharedConfirmations.lastOrNull { it.effectiveAtMillis <= startMillis }
+                val futureAnchorForOpening = sharedConfirmations.firstOrNull { it.effectiveAtMillis > startMillis }
+
+                val openingStatus: CashBalanceStatus = when {
+                    priorAnchor != null -> {
+                        val backdated = hasBackdatedChangeFor(priorAnchor)
+                        val blockers = linkedSetOf<UnverifiedCashReason>().apply {
+                            addAll(operationalBlockers)
+                            if (backdated) add(UnverifiedCashReason.BACKDATED_CHANGE_AFTER_CONFIRMATION)
+                        }
+                        if (blockers.isEmpty()) {
+                            // Forward calculation from shared dated confirmation — old undated records BEFORE priorAnchor do NOT poison this period!
+                            val forwardDeltaPaise = movementBetweenPaise(
+                                fromMillis = priorAnchor.effectiveAtMillis,
+                                includeFrom = false,
+                                toMillis = startMillis,
+                                includeTo = false,
+                                minAdjustmentRevisionExclusive = priorAnchor.includedAdjustmentRevision.takeIf { it > 0L }
+                            )
+                            CashBalanceStatus.Verified(
+                                amount = paiseToRupees(priorAnchor.confirmedAmountPaise + forwardDeltaPaise),
+                                isReconstructed = false,
+                                referenceTimestampMillis = priorAnchor.effectiveAtMillis
+                            )
+                        } else {
+                            effectiveReasons.addAll(blockers)
+                            CashBalanceStatus.Unverified(blockers.toList())
+                        }
+                    }
+                    futureAnchorForOpening != null -> {
+                        // Safe backward reconstruction ONLY when intervening movements are complete, dated, and verified
+                        val backdated = hasBackdatedChangeFor(futureAnchorForOpening)
+                        val blockers = linkedSetOf<UnverifiedCashReason>().apply {
+                            addAll(historicalCompletenessBlockers)
+                            addAll(operationalBlockers)
+                            if (backdated) add(UnverifiedCashReason.BACKDATED_CHANGE_AFTER_CONFIRMATION)
+                        }
+                        if (blockers.isEmpty()) {
+                            val interveningDeltaPaise = movementBetweenPaise(
+                                fromMillis = startMillis,
+                                includeFrom = true,
+                                toMillis = futureAnchorForOpening.effectiveAtMillis,
+                                includeTo = true,
+                                maxAdjustmentRevisionInclusive = futureAnchorForOpening.includedAdjustmentRevision.takeIf { it > 0L }
+                            )
+                            CashBalanceStatus.Verified(
+                                amount = paiseToRupees(futureAnchorForOpening.confirmedAmountPaise - interveningDeltaPaise),
+                                isReconstructed = true,
+                                referenceTimestampMillis = futureAnchorForOpening.effectiveAtMillis
+                            )
+                        } else {
+                            val reasons = (listOf(UnverifiedCashReason.UNKNOWN_OPENING_BALANCE) + blockers).distinct()
+                            effectiveReasons.addAll(reasons)
+                            CashBalanceStatus.Unverified(reasons)
+                        }
+                    }
+                    else -> {
+                        val reasons = (listOf(UnverifiedCashReason.UNKNOWN_OPENING_BALANCE) + historicalCompletenessBlockers + operationalBlockers).distinct()
+                        effectiveReasons.addAll(reasons)
+                        CashBalanceStatus.Unverified(reasons)
+                    }
+                }
+
+                // 2b. Closing cash for [startMillis, endExclusiveMillis)
+                val anchorInsidePeriod = sharedConfirmations.lastOrNull {
+                    it.effectiveAtMillis in startMillis until endExclusiveMillis
+                }
+                val futureAnchorForClosing = sharedConfirmations.firstOrNull { it.effectiveAtMillis >= endExclusiveMillis }
+
+                val closingStatus: CashBalanceStatus = when {
+                    anchorInsidePeriod != null -> {
+                        val backdated = hasBackdatedChangeFor(anchorInsidePeriod)
+                        val blockers = linkedSetOf<UnverifiedCashReason>().apply {
+                            addAll(operationalBlockers)
+                            if (backdated) add(UnverifiedCashReason.BACKDATED_CHANGE_AFTER_CONFIRMATION)
+                        }
+                        if (blockers.isEmpty()) {
+                            val tailDeltaPaise = movementBetweenPaise(
+                                fromMillis = anchorInsidePeriod.effectiveAtMillis,
+                                includeFrom = false,
+                                toMillis = endExclusiveMillis,
+                                includeTo = false,
+                                minAdjustmentRevisionExclusive = anchorInsidePeriod.includedAdjustmentRevision.takeIf { it > 0L }
+                            )
+                            CashBalanceStatus.Verified(
+                                amount = paiseToRupees(anchorInsidePeriod.confirmedAmountPaise + tailDeltaPaise),
+                                isReconstructed = false,
+                                referenceTimestampMillis = anchorInsidePeriod.effectiveAtMillis
+                            )
+                        } else {
+                            effectiveReasons.addAll(blockers)
+                            CashBalanceStatus.Unverified(blockers.toList())
+                        }
+                    }
+                    openingStatus is CashBalanceStatus.Verified -> {
+                        if (operationalBlockers.isEmpty()) {
+                            CashBalanceStatus.Verified(
+                                amount = paiseToRupees(moneyToPaise(openingStatus.amount) + netCashMovementPaise),
+                                isReconstructed = openingStatus.isReconstructed,
+                                referenceTimestampMillis = openingStatus.referenceTimestampMillis
+                            )
+                        } else {
+                            effectiveReasons.addAll(operationalBlockers)
+                            CashBalanceStatus.Unverified(operationalBlockers.toList())
+                        }
+                    }
+                    futureAnchorForClosing != null -> {
+                        val backdated = hasBackdatedChangeFor(futureAnchorForClosing)
+                        val blockers = linkedSetOf<UnverifiedCashReason>().apply {
+                            addAll(historicalCompletenessBlockers)
+                            addAll(operationalBlockers)
+                            if (backdated) add(UnverifiedCashReason.BACKDATED_CHANGE_AFTER_CONFIRMATION)
+                        }
+                        if (blockers.isEmpty()) {
+                            val afterPeriodDeltaPaise = movementBetweenPaise(
+                                fromMillis = endExclusiveMillis,
+                                includeFrom = true,
+                                toMillis = futureAnchorForClosing.effectiveAtMillis,
+                                includeTo = true,
+                                maxAdjustmentRevisionInclusive = futureAnchorForClosing.includedAdjustmentRevision.takeIf { it > 0L }
+                            )
+                            CashBalanceStatus.Verified(
+                                amount = paiseToRupees(futureAnchorForClosing.confirmedAmountPaise - afterPeriodDeltaPaise),
+                                isReconstructed = true,
+                                referenceTimestampMillis = futureAnchorForClosing.effectiveAtMillis
+                            )
+                        } else {
+                            val reasons = (listOf(UnverifiedCashReason.UNKNOWN_OPENING_BALANCE) + blockers).distinct()
+                            effectiveReasons.addAll(reasons)
+                            CashBalanceStatus.Unverified(reasons)
+                        }
+                    }
+                    else -> {
+                        val reasons = (listOf(UnverifiedCashReason.UNKNOWN_OPENING_BALANCE) + historicalCompletenessBlockers + operationalBlockers).distinct()
+                        effectiveReasons.addAll(reasons)
+                        CashBalanceStatus.Unverified(reasons)
+                    }
+                }
+                return Triple(openingStatus, closingStatus, effectiveReasons.toList())
+            }
+        }
+
+        // PATH 3: Automatic Recorded Running Cash Balance from saved synchronized transactions
+        // (including Old Entry work/collections, expenses, withdrawals, financing, and cloud adjustments).
+        // Does NOT require compulsory physical confirmation or compulsory opening input.
+        if (periodRange.isOverall) {
+            val allTimeBlockers = (
+                operationalBlockers + listOfNotNull(
+                    UnverifiedCashReason.AMBIGUOUS_ALLOCATIONS.takeIf { undatedDisclosure.ambiguousAllocationsCount > 0 }
+                )
+            ).distinct()
+            val openingStatus = CashBalanceStatus.Recorded(
+                amount = 0.0,
+                includesPrePeriodHistory = false,
+                includesAdjustmentsCount = 0
             )
-        }
-
-        val priorCashDelta = if (periodRange.isOverall) {
-            0.0
+            val closingStatus: CashBalanceStatus = if (allTimeBlockers.isEmpty()) {
+                CashBalanceStatus.Recorded(
+                    amount = paiseToRupees(netCashMovementPaise),
+                    includesPrePeriodHistory = false,
+                    includesAdjustmentsCount = adjustmentsInPeriodCount
+                )
+            } else {
+                CashBalanceStatus.Unverified(allTimeBlockers)
+            }
+            return Triple(openingStatus, closingStatus, allTimeBlockers)
         } else {
-            val priorCashReceipts = allActivePayments.filter {
-                it.paymentMethod.trim().equals("Cash", true) && periodRange.isStrictlyBefore(it.collectedAt)
-            }.sumOf { it.amount }
-            val priorBizExpenses = allConfirmedExpenses.filter {
-                ExpenseAnalytics.fundingKey(it) == "BUSINESS" && periodRange.isStrictlyBefore(it.dateTimestamp)
-            }.sumOf { it.amount }
-            val priorWithdrawals = allConfirmedWithdrawals.filter {
-                periodRange.isStrictlyBefore(it.timestamp)
-            }.sumOf { it.amount }
-            val priorAdjustments = confirmedEdits.filter {
-                periodRange.isStrictlyBefore(it.confirmedAt)
-            }.sumOf { it.deltaPaise } / 100.0
-            val priorStage3 = stage3CashDeltaBefore(
-                periodRange = periodRange,
-                loans = confirmedLoans,
-                repayments = confirmedLoanRepayments,
-                settlements = confirmedSettlements
+            val boundedBlockers = (historicalCompletenessBlockers + operationalBlockers).distinct()
+            if (boundedBlockers.isNotEmpty()) {
+                return Triple(
+                    CashBalanceStatus.Unverified(boundedBlockers),
+                    CashBalanceStatus.Unverified(boundedBlockers),
+                    boundedBlockers
+                )
+            }
+            val startMillis = periodRange.startMillis!!
+            val endExclusiveMillis = periodRange.endExclusiveMillis!!
+            val priorPaise = movementBetweenPaise(
+                fromMillis = Long.MIN_VALUE,
+                includeFrom = false,
+                toMillis = startMillis,
+                includeTo = false
             )
-            roundMoney(priorCashReceipts - priorBizExpenses - priorWithdrawals + priorAdjustments + priorStage3)
-        }
+            val hasPrior = hasPriorCashActivity(startMillis)
+            val priorAdjCount = confirmedEdits.count { it.confirmedAt in 1L until startMillis }
+            val throughEndAdjCount = confirmedEdits.count { it.confirmedAt in 1L until endExclusiveMillis }
 
-        val openingAmount = roundMoney(basis.openingCash + priorCashDelta)
-        val openingStatus = CashBalanceStatus.Verified(openingAmount)
-        val closingStatus = if (reasons.isNotEmpty()) {
-            CashBalanceStatus.Unverified(reasons.toList())
-        } else {
-            CashBalanceStatus.Verified(roundMoney(openingAmount + netCashMovementInPeriod))
+            val openingStatus = CashBalanceStatus.Recorded(
+                amount = paiseToRupees(priorPaise),
+                includesPrePeriodHistory = hasPrior,
+                includesAdjustmentsCount = priorAdjCount
+            )
+            val closingStatus = CashBalanceStatus.Recorded(
+                amount = paiseToRupees(priorPaise + netCashMovementPaise),
+                includesPrePeriodHistory = hasPrior,
+                includesAdjustmentsCount = throughEndAdjCount
+            )
+            return Triple(openingStatus, closingStatus, emptyList())
         }
-        return Triple(openingStatus, closingStatus, reasons.toList())
     }
 
     private fun buildExpenseSummary(
@@ -1200,12 +1556,12 @@ object ReportingProjectionEngine {
         datedWorkJobsInPeriod: List<JobEntryEntity>,
         datedExpensesInPeriod: List<ExpenseEntity>,
         datedWithdrawalsInPeriod: List<WithdrawalEntity>,
-        openingCashStatus: CashBalanceStatus,
+        undatedDisclosure: UndatedRecordsDisclosure,
         closingCashStatus: CashBalanceStatus,
-        unverifiedReasons: List<UnverifiedCashReason>,
         partnerLookup: Map<String, String>
     ): PartnerSummaryProjection {
         val periodDistributableProfit = roundNonNegativeMoney(periodCollections - periodOperatingExpenses)
+        val scopedMembers = input.workspaceMembers.filter { it.workspaceId == workspaceId }
 
         // Cumulative all-time Withdrawal entitlement remains strictly invariant to reporting date filters,
         // preserving exact existing operational formulas (Policy Answer 2 + Acceptance Test #3).
@@ -1214,15 +1570,15 @@ object ReportingProjectionEngine {
             expenses = partitioned.confirmedExpenses,
             withdrawals = partitioned.confirmedWithdrawals,
             partners = input.partners.filter { it.workspaceId == workspaceId },
-            workspaceMembers = input.workspaceMembers.filter { it.workspaceId == workspaceId },
+            workspaceMembers = scopedMembers,
             profitShareAllocations = input.profitShareAllocations,
             profitShareAllocationDetails = input.profitShareAllocationDetails,
             scope = FinancialScope(mode = FinancialScopeMode.OVERALL, workspaceId = workspaceId),
             businessName = input.businessName
         )
 
-        val confirmedOverallCash = if (closingCashStatus is CashBalanceStatus.Verified && periodRange.isOverall) {
-            closingCashStatus.amount
+        val confirmedOverallCash = if (closingCashStatus.hasCalculatedAmount && periodRange.isOverall) {
+            closingCashStatus.resolvedAmountOrNull ?: 0.0
         } else {
             val baseCash = FinancialCalculationEngine.cashAvailableWithStage3(
                 payments = partitioned.confirmedPayments,
@@ -1247,8 +1603,8 @@ object ReportingProjectionEngine {
         )
 
         // Discover active Owner/Partner share recipients plus former partners with historical activity
-        val membersByUid = input.workspaceMembers
-            .filter { it.uid.isNotBlank() && it.workspaceId == workspaceId && RoleUtils.normalizeRole(it.role) in setOf(RoleUtils.ROLE_OWNER, RoleUtils.ROLE_PARTNER) }
+        val membersByUid = scopedMembers
+            .filter { it.uid.isNotBlank() && RoleUtils.normalizeRole(it.role) in setOf(RoleUtils.ROLE_OWNER, RoleUtils.ROLE_PARTNER) }
             .distinctBy { it.uid }
             .associateBy { it.uid }
 
@@ -1281,8 +1637,35 @@ object ReportingProjectionEngine {
             cumulativeWithdrawalStatuses.map { it.partnerUid }.filter { it.isNotBlank() }.forEach(::add)
         }
 
-        // Compute cumulative prior entitlement if opening cash is verified & not OVERALL
-        val priorDistributable = if (openingCashStatus is CashBalanceStatus.Verified && !periodRange.isOverall) {
+        // Separate Partner entitlement verification from physical opening cash verification!
+        // Partner profit share, personal expenses, and withdrawals depend ONLY on dated/confirmed
+        // collections, expenses, and withdrawals — NOT on whether physical opening cash was recorded.
+        val entitlementBlockers = buildList {
+            if (!periodRange.isOverall) {
+                if (undatedDisclosure.undatedLegacyReceiptsCount > 0 || undatedDisclosure.undatedExplicitPaymentsCount > 0) {
+                    add(UnverifiedCashReason.UNDATED_LEGACY_RECEIPTS)
+                }
+                if (undatedDisclosure.undatedExpensesCount > 0 || undatedDisclosure.undatedWithdrawalsCount > 0) {
+                    add(UnverifiedCashReason.UNDATED_TRANSACTIONS)
+                }
+            }
+            if (undatedDisclosure.ambiguousAllocationsCount > 0) {
+                add(UnverifiedCashReason.AMBIGUOUS_ALLOCATIONS)
+            }
+            val p = partitioned.pendingDisclosure
+            if (p.pendingJobCount > 0 || p.pendingPaymentCount > 0 || p.pendingExpenseCount > 0 ||
+                p.pendingWithdrawalCount > 0 || p.pendingQueueOpCount > 0
+            ) {
+                add(UnverifiedCashReason.PENDING_SYNC_OPERATIONS)
+            }
+            if (p.needsReview) {
+                add(UnverifiedCashReason.REJECTED_OPERATIONS_NEED_REVIEW)
+            }
+        }
+        val entitlementsVerifiable = entitlementBlockers.isEmpty()
+
+        // Compute cumulative prior entitlement whenever entitlement records are complete & dated
+        val priorDistributable = if (entitlementsVerifiable && !periodRange.isOverall) {
             val priorReceipts = partitioned.confirmedPayments.filter {
                 it.status.equals("ACTIVE", true) && periodRange.isStrictlyBefore(it.collectedAt)
             }.sumOf { it.amount }
@@ -1295,7 +1678,7 @@ object ReportingProjectionEngine {
         }
 
         val priorShares: Map<String, Double> = when {
-            openingCashStatus !is CashBalanceStatus.Verified || periodRange.isOverall -> emptyMap()
+            !entitlementsVerifiable || periodRange.isOverall -> emptyMap()
             activeShareUids.isEmpty() -> emptyMap()
             hasCustomAlloc && !equalAlloc -> {
                 val weights = activeShareUids.associateWith { maxOf(0, input.profitShareAllocations[it] ?: 0) }
@@ -1306,11 +1689,19 @@ object ReportingProjectionEngine {
         }
 
         val cumulativeByUid = cumulativeWithdrawalStatuses.associateBy { it.partnerUid }
+        val isPartnershipWorkspace = participantUids.size > 1 ||
+            cumulativeWithdrawalStatuses.size > 1 ||
+            com.example.ui.util.hasBusinessPartnershipHistory(workspaceId, scopedMembers)
         val accountRows = participantUids.map { uid ->
             val member = membersByUid[uid]
-            val role = member?.role?.let {
-                if (RoleUtils.normalizeRole(it) == RoleUtils.ROLE_OWNER) "Owner" else "Partner"
-            } ?: cumulativeByUid[uid]?.role ?: "Partner"
+            val rawRole = member?.role ?: cumulativeByUid[uid]?.role ?: RoleUtils.ROLE_PARTNER
+            val displayRole = com.example.ui.util.plainBusinessRoleDisplayName(
+                role = rawRole,
+                workspaceId = workspaceId,
+                members = scopedMembers,
+                isTamil = false,
+                forcePartnership = isPartnershipWorkspace
+            ).ifBlank { "Partner" }
             val isFormer = member?.status?.equals("removed", ignoreCase = true) == true
             val pct = when {
                 uid !in activeShareUids -> 0.0
@@ -1348,7 +1739,7 @@ object ReportingProjectionEngine {
 
             val openingEntitlement: CashBalanceStatus
             val closingEntitlement: CashBalanceStatus
-            if (openingCashStatus is CashBalanceStatus.Verified) {
+            if (entitlementsVerifiable) {
                 val priorNet = if (periodRange.isOverall) {
                     0.0
                 } else {
@@ -1362,15 +1753,10 @@ object ReportingProjectionEngine {
                     roundMoney(pShare + pInv - pWd)
                 }
                 openingEntitlement = CashBalanceStatus.Verified(priorNet)
-                closingEntitlement = if (closingCashStatus is CashBalanceStatus.Verified) {
-                    CashBalanceStatus.Verified(roundMoney(priorNet + periodNetChange))
-                } else {
-                    CashBalanceStatus.Unverified(unverifiedReasons)
-                }
+                closingEntitlement = CashBalanceStatus.Verified(roundMoney(priorNet + periodNetChange))
             } else {
-                val r = unverifiedReasons.ifEmpty { listOf(UnverifiedCashReason.UNKNOWN_OPENING_BALANCE) }
-                openingEntitlement = CashBalanceStatus.Unverified(r)
-                closingEntitlement = CashBalanceStatus.Unverified(r)
+                openingEntitlement = CashBalanceStatus.Unverified(entitlementBlockers)
+                closingEntitlement = CashBalanceStatus.Unverified(entitlementBlockers)
             }
 
             val liveCum = cumulativeByUid[uid]?.totalToGet ?: 0.0
@@ -1381,7 +1767,7 @@ object ReportingProjectionEngine {
             PartnerAccountStatementRow(
                 partnerUid = uid,
                 partnerName = partnerLookup[uid] ?: cumulativeByUid[uid]?.partnerName ?: "Member details unavailable",
-                role = role,
+                role = displayRole,
                 isFormerMember = isFormer,
                 profitSharePercentage = pct,
                 openingEntitlement = openingEntitlement,
@@ -1496,42 +1882,23 @@ object ReportingProjectionEngine {
         return acc.mapValues { (_, v) -> roundMoney(v.toDouble()) }
     }
 
-    private fun stage3CashDeltaForRange(
+    private fun stage3CashDeltaPaiseForRange(
         range: ReportPeriodRange,
         loans: List<ExternalLoanEntity>,
         repayments: List<ExternalLoanRepaymentEntity>,
         settlements: List<SettlementRepaymentEntity>
-    ): Double {
+    ): Long {
         val loanCashIn = loans.filter {
             it.destination == "BUSINESS_CASH" && range.contains(if (it.loanDateMillis > 0L) it.loanDateMillis else it.createdAt)
-        }.sumOf { it.principalAmount }
+        }.sumOf { moneyToPaise(it.principalAmount) }
         val loanRepaidCashOut = repayments.filter {
             it.source == "BUSINESS_CASH" && range.contains(if (it.repaidAt > 0L) it.repaidAt else it.createdAt)
-        }.sumOf { it.totalPaid }
+        }.sumOf { moneyToPaise(it.totalPaid) }
         val settlementCashIn = settlements.filter {
             it.status == "CONFIRMED" && it.mode in setOf("INTO_BUSINESS", "INTO_BUSINESS_FOR_PARTNER") &&
                 range.contains(if (it.confirmedAt > 0L) it.confirmedAt else it.paidAt)
-        }.sumOf { it.amount }
-        return roundMoney(loanCashIn - loanRepaidCashOut + settlementCashIn)
-    }
-
-    private fun stage3CashDeltaBefore(
-        periodRange: ReportPeriodRange,
-        loans: List<ExternalLoanEntity>,
-        repayments: List<ExternalLoanRepaymentEntity>,
-        settlements: List<SettlementRepaymentEntity>
-    ): Double {
-        val loanCashIn = loans.filter {
-            it.destination == "BUSINESS_CASH" && periodRange.isStrictlyBefore(if (it.loanDateMillis > 0L) it.loanDateMillis else it.createdAt)
-        }.sumOf { it.principalAmount }
-        val loanRepaidCashOut = repayments.filter {
-            it.source == "BUSINESS_CASH" && periodRange.isStrictlyBefore(if (it.repaidAt > 0L) it.repaidAt else it.createdAt)
-        }.sumOf { it.totalPaid }
-        val settlementCashIn = settlements.filter {
-            it.status == "CONFIRMED" && it.mode in setOf("INTO_BUSINESS", "INTO_BUSINESS_FOR_PARTNER") &&
-                periodRange.isStrictlyBefore(if (it.confirmedAt > 0L) it.confirmedAt else it.paidAt)
-        }.sumOf { it.amount }
-        return roundMoney(loanCashIn - loanRepaidCashOut + settlementCashIn)
+        }.sumOf { moneyToPaise(it.amount) }
+        return loanCashIn - loanRepaidCashOut + settlementCashIn
     }
 
     private fun buildPartnerNameMap(workspaceId: String, input: ReportingSnapshotInput): Map<String, String> {
@@ -1563,7 +1930,9 @@ object ReportingProjectionEngine {
     private fun buildCriteriaNotes(
         isTamil: Boolean,
         periodRange: ReportPeriodRange,
-        disclosure: DataCompletenessDisclosure
+        disclosure: DataCompletenessDisclosure,
+        openingStatus: CashBalanceStatus,
+        closingStatus: CashBalanceStatus
     ): List<String> = buildList {
         add(
             if (isTamil) "நேர மண்டலம்: இந்திய நேரப்படி (IST / Asia/Kolkata)"
@@ -1573,6 +1942,9 @@ object ReportingProjectionEngine {
             if (isTamil) "காலம்: ${periodRange.label(true)}"
             else "Period: ${periodRange.label(false)}"
         )
+        if (openingStatus is CashBalanceStatus.Recorded || closingStatus is CashBalanceStatus.Recorded) {
+            add(com.example.ui.util.PlainCashStatusFormatter.recordedCashExplanation(isTamil, periodRange.isOverall))
+        }
         add(
             if (isTamil) "வேலை வருமானம் வேலை தேதியின் அடிப்படையிலும், வசூல் வசூலித்த தேதியின் அடிப்படையிலும் கணக்கிடப்படுகிறது."
             else "Work Billed is grouped by actual work date; Collections are grouped by actual collection date."
@@ -1643,6 +2015,12 @@ object ReportingProjectionEngine {
         FinancialCalculationEngine.roundNonNegativeMoney(
             if (job.totalAmount > 0.0) job.totalAmount else (job.amountReceived + job.pendingAmount)
         )
+
+    private fun moneyToPaise(value: Double): Long =
+        if (!value.isFinite()) 0L
+        else BigDecimal.valueOf(value).movePointRight(2).setScale(0, RoundingMode.HALF_UP).longValueExact()
+
+    private fun paiseToRupees(paise: Long): Double = paise / 100.0
 
     private fun safeMoney(value: Double): Double = if (value.isFinite()) value else 0.0
 

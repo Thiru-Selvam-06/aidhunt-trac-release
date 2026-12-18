@@ -24,6 +24,9 @@ import com.example.excel.ExcelWorkbookEngine.STYLE_TEXT
 import com.example.excel.ExcelWorkbookEngine.STYLE_TEXT_BOLD
 import com.example.excel.ExcelWorkbookEngine.STYLE_TITLE_BANNER
 import com.example.pdf.BalanceSheetRow
+import com.example.printing.ReceiptReferenceFormatter
+import com.example.ui.screens.account.MyAccountSnapshot
+import com.example.ui.util.FinancialCalculationEngine
 import com.example.ui.util.WorkBillingCalculator
 import kotlin.math.abs
 
@@ -40,6 +43,15 @@ object ExcelReportBuilders {
             settings.businessAddress.takeIf { it.isNotBlank() }
         )
         return parts.joinToString(" | ").ifBlank { "AIDHUNT Trac Agricultural Services" }
+    }
+
+    private fun formatDisplayRole(
+        role: String,
+        isTamil: Boolean,
+        forcePartnership: Boolean = false
+    ): String {
+        val normalized = com.example.ui.util.businessDisplayRole(role, forcePartnership)
+        return com.example.data.auth.RoleUtils.getRoleDisplayName(normalized, isTamil)
     }
 
     private fun headerBannerRows(
@@ -115,7 +127,7 @@ object ExcelReportBuilders {
         settings: AppSettingsEntity,
         appliedFiltersLabel: String = ""
     ): ExcelWorkbookSpec {
-        val isTamil = settings.language == "ta" || snapshot.metadata.isTamil
+        val isTamil = settings.language.equals("ta", ignoreCase = true) || snapshot.metadata.isTamil
         val bizName = settings.businessName.ifBlank { snapshot.metadata.businessName.ifBlank { "AIDHUNT TRAC" } }
         val contact = contactLine(settings)
         val periodLabel = snapshot.metadata.period.label(isTamil)
@@ -186,17 +198,30 @@ object ExcelReportBuilders {
         addSummaryMetric("Collections", "Collections for Prior Period Customer Dues", ExcelCell.CurrencyInr(cs.collectedForPriorPeriodDues), "Receipts settling work performed in earlier periods")
         addSummaryMetric("Collections", "Cash Collections Received", ExcelCell.CurrencyInr(cs.cashCollected), "Physical cash inflows into business cash")
         addSummaryMetric("Collections", "Non-Cash (UPI / Bank) Collections", ExcelCell.CurrencyInr(cs.nonCashCollected), "Tracked separately from physical cash on hand")
-        addSummaryMetric("Operating Expenses", "Business Paid Expenses (Net)", ExcelCell.CurrencyInr(prof.businessPaidExpensesNet, bold = true), "Reduces both Business Cash and Operating Profit")
-        addSummaryMetric("Operating Expenses", "Partner Personal Expenses (I Paid - Net)", ExcelCell.CurrencyInr(prof.personallyFundedExpensesNet, bold = true), "Reduces Total Operating Profit; does NOT reduce Business Cash; credits Partner investment")
-        addSummaryMetric("Operating Expenses", "Loan Funded Operating Expenses (Net)", ExcelCell.CurrencyInr(prof.loanFundedExpensesNet), "Funded via external loan")
-        addSummaryMetric("Operating Expenses", "Total Operating Expenses (All Funding Sources)", ExcelCell.CurrencyInr(prof.totalOperatingExpensesNet, bold = true), "${es.expenseCount} confirmed expense entries")
-        addSummaryMetric("Profitability (Dual Net)", "Cash-Only Operating Net (Collections - Business Paid)", ExcelCell.CurrencyInr(prof.cashOnlyNet, bold = true), "Cash collections & non-cash receipts minus Business Paid expenses")
-        addSummaryMetric("Profitability (Dual Net)", "Total Operating Net (Collections - All Operating Expenses)", ExcelCell.CurrencyInr(prof.totalOperatingNet, bold = true), "Includes Partner Personal (I Paid) operating expenses")
-        addSummaryMetric("Profitability (Dual Net)", "Accrual Operating Net (Work Billed - All Operating Expenses)", ExcelCell.CurrencyInr(prof.accrualWorkLessOperatingExpenses), "Work Billed in period minus Total Operating Expenses")
-        addSummaryMetric("Cash Reconciliation", "Opening Cash Balance", ExcelCell.CashStatus(cash.openingCashBalance, bold = true, isTamil = isTamil), "Never fabricated as 0.00 when historical baseline is unverified")
-        addSummaryMetric("Cash Reconciliation", "Verified Net Cash Movement in Period", ExcelCell.CurrencyInr(cash.verifiedNetCashMovement, bold = true), "Cash Inflows - Business Paid Expenses - Partner Withdrawals ± Confirmed Cash Adjustments")
-        addSummaryMetric("Cash Reconciliation", "Closing Cash Balance", ExcelCell.CashStatus(cash.closingCashBalance, bold = true, isTamil = isTamil), "Verified only when Opening Cash and all period movements are verified")
-        addSummaryMetric("Partner Withdrawals", "Partner Withdrawals in Period", ExcelCell.CurrencyInr(wds.totalWithdrawals, bold = true), "${wds.withdrawalCount} confirmed withdrawal(s) in period")
+        addSummaryMetric("Operating Expenses", "Expenses Paid from Cash", ExcelCell.CurrencyInr(prof.businessPaidExpensesNet, bold = true), "Reduces both business cash and profit")
+        addSummaryMetric("Operating Expenses", "Expenses Paid Personally by Partners", ExcelCell.CurrencyInr(prof.personallyFundedExpensesNet, bold = true), "Reduces profit; does NOT reduce business cash; credits Partner account")
+        addSummaryMetric("Operating Expenses", "Loan-Funded Expenses", ExcelCell.CurrencyInr(prof.loanFundedExpensesNet), "Funded via external loan")
+        addSummaryMetric("Operating Expenses", "Total Operating Expenses", ExcelCell.CurrencyInr(prof.totalOperatingExpensesNet, bold = true), "${es.expenseCount} saved expense entries")
+        addSummaryMetric("Profit Summary", "Business Profit", ExcelCell.CurrencyInr(prof.totalOperatingNet, bold = true), "Total Collected minus Total Operating Expenses (before Partner payouts)")
+        addSummaryMetric("Profit Summary", "Work Billed Less All Expenses", ExcelCell.CurrencyInr(prof.accrualWorkLessOperatingExpenses), "Work billed in period minus total operating expenses")
+        val openNote1 = when (cash.openingCashBalance) {
+            is CashBalanceStatus.Verified -> if (cash.openingCashBalance.isReconstructed) "Reconstructed from dated shared cash confirmation and saved records" else "Physically verified starting cash"
+            is CashBalanceStatus.Recorded -> "Automatic recorded opening balance from saved entries prior to period"
+            is CashBalanceStatus.Unverified -> cash.openingCashBalance.plainDisplayText(isTamil, { "₹$it" }, isClosing = false)
+        }
+        val closeNote1 = when (cash.closingCashBalance) {
+            is CashBalanceStatus.Verified -> "Physically verified or derived from verified opening balance"
+            is CashBalanceStatus.Recorded -> "Calculated from saved entries including Old Entry (Opening Cash + Cash Movement)"
+            is CashBalanceStatus.Unverified -> cash.closingCashBalance.plainDisplayText(isTamil, { "₹$it" }, isClosing = true)
+        }
+        if (!snapshot.metadata.period.isOverall) {
+            addSummaryMetric("Cash Details", "Opening Cash", ExcelCell.CashStatus(cash.openingCashBalance, bold = true, isTamil = isTamil, isClosing = false), openNote1)
+        }
+        addSummaryMetric("Cash Details", "Cash Corrections (${cash.adjustmentsCount})", ExcelCell.CurrencyInr(cash.verifiedCashAdjustments), "Saved cash corrections in period")
+        addSummaryMetric("Cash Details", "Cash Increased or Decreased", ExcelCell.CurrencyInr(cash.verifiedNetCashMovement, bold = true), "Cash received - Expenses paid from cash - Partner Withdrawal ± Cash adjustments")
+        addSummaryMetric("Cash Details", "Closing Cash", ExcelCell.CashStatus(cash.closingCashBalance, bold = true, isTamil = isTamil, isClosing = true), closeNote1)
+        addSummaryMetric("Cash Details", "Cash Balance Basis", ExcelCell.Text(com.example.ui.util.PlainCashStatusFormatter.statusBadgeLabel(cash.closingCashBalance, isTamil), STYLE_TEXT_BOLD), "Calculated from saved business records")
+        addSummaryMetric("Partner Payouts", "Money Taken by Partners in Period", ExcelCell.CurrencyInr(wds.totalWithdrawals, bold = true), "${wds.withdrawalCount} saved payout(s) in period")
         addSummaryMetric("Customer Receivables", "Live Total Customer Dues (All-Time)", ExcelCell.CurrencyInr(rs.liveTotalCustomerDues, bold = true), "${rs.liveDueCustomerCount} customer account(s) with pending due")
 
         val sheet1 = ExcelSheetSpec(
@@ -612,7 +637,7 @@ object ExcelReportBuilders {
             headerBannerRows(
                 businessName = bizName,
                 contactInfo = contact,
-                reportTitle = "PARTNER PERIOD PROFIT SHARE VS CUMULATIVE ALL-TIME ENTITLEMENT",
+                reportTitle = "PARTNER ACCOUNTS — PERIOD PROFIT & ALL-TIME REMAINING",
                 periodLabel = periodLabel,
                 generatedAtMillis = genMillis,
                 filtersLabel = filtersLabel,
@@ -625,19 +650,21 @@ object ExcelReportBuilders {
                     ExcelCell.Text("PARTNER NAME", STYLE_TABLE_HEADER),
                     ExcelCell.Text("ROLE & STATUS", STYLE_TABLE_HEADER),
                     ExcelCell.Text("PROFIT SHARE %", STYLE_TABLE_HEADER),
-                    ExcelCell.Text("PERIOD EARNED PROFIT (INR)", STYLE_TABLE_HEADER),
-                    ExcelCell.Text("PERIOD I PAID INVESTED (INR)", STYLE_TABLE_HEADER),
-                    ExcelCell.Text("PERIOD WITHDRAWN (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("PROFIT EARNED THIS PERIOD (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("PERSONAL EXPENSES PAID (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("MONEY TAKEN THIS PERIOD (INR)", STYLE_TABLE_HEADER),
                     ExcelCell.Text("PERIOD NET CHANGE (INR)", STYLE_TABLE_HEADER),
-                    ExcelCell.Text("CUMULATIVE ALL-TIME ENTITLEMENT (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("REMAINING AMOUNT TO RECEIVE — ALL TIME (INR)", STYLE_TABLE_HEADER),
                     ExcelCell.Text("ATTRIBUTED PERIOD WORK (INR)", STYLE_TABLE_HEADER)
                 ),
                 heightPoints = 22.0
             )
         )
         val sheet7HeaderIdx = sheet7Rows.size
+        val isMultiPartnerSheet7 = ps.periodAccounts.size > 1
         ps.periodAccounts.forEach { p ->
-            val roleLabel = if (p.isFormerMember) "${p.role} (Former)" else p.role
+            val resolvedRole = formatDisplayRole(p.role, isTamil, isMultiPartnerSheet7)
+            val roleLabel = if (p.isFormerMember) "$resolvedRole (Former)" else resolvedRole
             sheet7Rows.add(
                 ExcelRowSpec(
                     cells = listOf(
@@ -687,20 +714,20 @@ object ExcelReportBuilders {
             headerBannerRows(
                 businessName = bizName,
                 contactInfo = contact,
-                reportTitle = "BUSINESS CASH RECONCILIATION & VERIFICATION STATUS",
+                reportTitle = "CASH DETAILS",
                 periodLabel = periodLabel,
                 generatedAtMillis = genMillis,
                 filtersLabel = filtersLabel,
-                recordCountSummary = "Opening Status: ${if (cash.openingCashBalance.isVerified) "Verified" else "Unverified"}"
+                recordCountSummary = "Opening Status: ${cash.openingCashBalance.plainDisplayText(isTamil, { "₹$it" }, isClosing = false)}"
             )
         )
         sheet8Rows.add(
             ExcelRowSpec(
                 cells = listOf(
-                    ExcelCell.Text("RECONCILIATION STEP", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("STEP", STYLE_TABLE_HEADER),
                     ExcelCell.Text("CASH MOVEMENT DESCRIPTION", STYLE_TABLE_HEADER),
                     ExcelCell.Text("AMOUNT / STATUS (INR)", STYLE_TABLE_HEADER),
-                    ExcelCell.Text("VERIFICATION & RECONCILIATION BASIS", STYLE_TABLE_HEADER)
+                    ExcelCell.Text("NOTES", STYLE_TABLE_HEADER)
                 ),
                 heightPoints = 22.0
             )
@@ -720,14 +747,27 @@ object ExcelReportBuilders {
             )
         }
 
-        addCashRow("1. Opening Balance", "Opening Cash Balance (Start of Period)", ExcelCell.CashStatus(cash.openingCashBalance, bold = true, isTamil = isTamil), if (cash.openingCashBalance.isVerified) "Verified historical baseline" else "Unverified — historical opening baseline is never fabricated as 0.00")
-        addCashRow("2. Cash Inflows (+)", "+ Verified Physical Cash Collections in Period", ExcelCell.CurrencyInr(cash.verifiedCashInflows), "Confirmed cash receipts by collection date")
-        addCashRow("3. Business Cash Expenses (-)", "- Verified Business Paid Expenses Outflow", ExcelCell.CurrencyInr(-cash.verifiedBusinessCashOutflows), "Excludes Partner Personal (I Paid) expenses")
-        addCashRow("4. Partner Withdrawals (-)", "- Verified Partner Withdrawals Outflow", ExcelCell.CurrencyInr(-cash.verifiedWithdrawalsOutflows), "Confirmed Partner cash payouts in period")
-        addCashRow("5. Cash Adjustments (±)", "± Confirmed Cash Balance Adjustments (${cash.adjustmentsCount})", ExcelCell.CurrencyInr(cash.verifiedCashAdjustments), "Confirmed cloud cash revisions in period")
-        addCashRow("6. Net Cash Movement", "Verified Net Cash Movement in Period", ExcelCell.CurrencyInr(cash.verifiedNetCashMovement, bold = true), "Inflows - Business Paid Expenses - Withdrawals ± Adjustments")
-        addCashRow("7. Closing Balance", "Closing Cash Balance (End of Period)", ExcelCell.CashStatus(cash.closingCashBalance, bold = true, isTamil = isTamil), if (cash.closingCashBalance.isVerified) "Verified Opening + Verified Net Movement" else "Unverified because opening baseline or undated/pending records remain unverified")
-        addCashRow("8. Non-Cash Reference", "Non-Cash / UPI / Bank Collections in Period", ExcelCell.CurrencyInr(cash.nonCashCollectionsInPeriod), "Included in Collections & Operating Profit; tracked separately from physical cash")
+        val openNote8 = when (cash.openingCashBalance) {
+            is CashBalanceStatus.Verified -> if (cash.openingCashBalance.isReconstructed) "Reconstructed from dated shared cash confirmation and saved records" else "Physically verified starting cash"
+            is CashBalanceStatus.Recorded -> "Calculated automatically from saved entries before period start"
+            is CashBalanceStatus.Unverified -> "Needs checking before opening cash can be established"
+        }
+        val closeNote8 = when (cash.closingCashBalance) {
+            is CashBalanceStatus.Verified -> "Established Opening Cash + Recorded Cash Movement"
+            is CashBalanceStatus.Recorded -> "Opening Cash + Recorded Cash Movement (from saved records)"
+            is CashBalanceStatus.Unverified -> "Needs checking before closing cash can be established"
+        }
+        if (!snapshot.metadata.period.isOverall) {
+            addCashRow("1. Opening Cash", "Opening Cash (Start of Period)", ExcelCell.CashStatus(cash.openingCashBalance, bold = true, isTamil = isTamil, isClosing = false), openNote8)
+        }
+        addCashRow("2. Cash Received (+)", "+ Cash Received in Period", ExcelCell.CurrencyInr(cash.verifiedCashInflows), "Saved cash receipts by collection date")
+        addCashRow("3. Expenses Paid from Cash (-)", "- Expenses Paid from Cash", ExcelCell.CurrencyInr(-cash.verifiedBusinessCashOutflows), "Excludes expenses paid personally by Partners")
+        addCashRow("4. Money Taken by Partners (-)", "- Money Taken by Partners", ExcelCell.CurrencyInr(-cash.verifiedWithdrawalsOutflows), "Saved Partner payouts in period")
+        addCashRow("5. Cash Corrections (±)", "± Cash Corrections (${cash.adjustmentsCount})", ExcelCell.CurrencyInr(cash.verifiedCashAdjustments), "Saved cloud cash corrections in period")
+        addCashRow("6. Cash Movement", "Cash Increased or Decreased", ExcelCell.CurrencyInr(cash.verifiedNetCashMovement, bold = true), "Cash received - Expenses paid from cash - Money taken by Partners ± Cash corrections")
+        addCashRow("7. Closing Cash", "Closing Cash (End of Period)", ExcelCell.CashStatus(cash.closingCashBalance, bold = true, isTamil = isTamil, isClosing = true), closeNote8)
+        addCashRow("8. Cash Basis", "Cash Balance Basis", ExcelCell.Text(com.example.ui.util.PlainCashStatusFormatter.statusBadgeLabel(cash.closingCashBalance, isTamil), STYLE_TEXT_BOLD), "Distinguishes saved-record running cash from physical drawer confirmation")
+        addCashRow("9. Bank / UPI Reference", "Bank / UPI Receipts in Period", ExcelCell.CurrencyInr(cash.nonCashCollectionsInPeriod), "Included in Collections & Profit; tracked separately from physical cash")
 
         val sheet8 = ExcelSheetSpec(
             name = "8. Cash Reconciliation",
@@ -1034,7 +1074,7 @@ object ExcelReportBuilders {
         selectedMemberLabel: String = "All Partners"
     ): ExcelWorkbookSpec {
         val stmt = overview.statement
-        val isTamil = settings.language == "ta" || stmt.metadata.isTamil
+        val isTamil = settings.language.equals("ta", ignoreCase = true) || stmt.metadata.isTamil
         val bizName = settings.businessName.ifBlank { stmt.metadata.businessName.ifBlank { "AIDHUNT TRAC" } }
         val contact = contactLine(settings)
         val periodLabel = stmt.metadata.period.label(isTamil)
@@ -1055,17 +1095,26 @@ object ExcelReportBuilders {
             )
         )
 
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("EXECUTIVE SUMMARY METRICS", STYLE_SECTION_HEADER), ExcelCell.Text("VALUE (INR)", STYLE_SECTION_HEADER))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Work Billed (by Work Date)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(stmt.workSummary.totalWorkBilled, bold = true))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Collections Received (by Receipt Date)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(stmt.collectionSummary.datedTotalCollected, bold = true))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Business Paid Expenses", STYLE_TEXT), ExcelCell.CurrencyInr(stmt.profitability.businessPaidExpensesNet))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Partner Personal (I Paid) Expenses", STYLE_TEXT), ExcelCell.CurrencyInr(stmt.profitability.personallyFundedExpensesNet))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Cash-Only Operating Net", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(stmt.profitability.cashOnlyNet, bold = true))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Total Operating Net (Incl. I Paid)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(stmt.profitability.totalOperatingNet, bold = true))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Available Business Cash (All-Time)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(overview.availableBusinessCash, bold = true))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Live Outstanding Customer Dues", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(stmt.receivablesSummary.liveTotalCustomerDues, bold = true))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Opening Cash Balance Status", STYLE_TEXT), ExcelCell.CashStatus(stmt.cashReconciliation.openingCashBalance, bold = true, isTamil = isTamil))))
-        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Closing Cash Balance Status", STYLE_TEXT), ExcelCell.CashStatus(stmt.cashReconciliation.closingCashBalance, bold = true, isTamil = isTamil))))
+        val displayedCollected = if (stmt.metadata.period.isOverall) {
+            stmt.collectionSummary.totalIncludingUndatedForOverall
+        } else {
+            stmt.collectionSummary.datedTotalCollected
+        }
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("SUMMARY METRICS", STYLE_SECTION_HEADER), ExcelCell.Text("VALUE (INR)", STYLE_SECTION_HEADER))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Total Recorded", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(stmt.workSummary.totalWorkBilled, bold = true))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Total Collected", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(displayedCollected, bold = true))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Expenses Paid from Cash", STYLE_TEXT), ExcelCell.CurrencyInr(stmt.profitability.businessPaidExpensesNet))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Expenses Paid Personally by Partners", STYLE_TEXT), ExcelCell.CurrencyInr(stmt.profitability.personallyFundedExpensesNet))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Total Operating Expenses", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(stmt.profitability.totalOperatingExpensesNet, bold = true))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Business Profit", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(stmt.profitability.totalOperatingNet, bold = true))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Digital Receipts (UPI / Bank)", STYLE_TEXT), ExcelCell.CurrencyInr(stmt.cashReconciliation.nonCashCollectionsInPeriod))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Partner Withdrawal", STYLE_TEXT), ExcelCell.CurrencyInr(stmt.withdrawalSummary.totalWithdrawals))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Available Business Balance", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(overview.availableBusinessCash, bold = true))))
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Total Due", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(stmt.receivablesSummary.liveTotalCustomerDues, bold = true))))
+        if (!stmt.metadata.period.isOverall) {
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Opening Cash", STYLE_TEXT), ExcelCell.CashStatus(stmt.cashReconciliation.openingCashBalance, bold = true, isTamil = isTamil, isClosing = false))))
+        }
+        rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Closing Cash", STYLE_TEXT), ExcelCell.CashStatus(stmt.cashReconciliation.closingCashBalance, bold = true, isTamil = isTamil, isClosing = true))))
 
         collectDisclosureLines(stmt.disclosure, isTamil, stmt.metadata.reportingCriteriaNotes).forEach { notice ->
             rows.add(ExcelRowSpec(listOf(ExcelCell.Text("DISCLOSURE", STYLE_DISCLOSURE_WARNING), ExcelCell.Text(notice, STYLE_DISCLOSURE_WARNING))))
@@ -1087,12 +1136,18 @@ object ExcelReportBuilders {
             )
         )
         val tableHeaderIdx = rows.size
+        val isMultiPartnerOverview = overview.partnerBreakdowns.count {
+            com.example.data.auth.RoleUtils.normalizeRole(it.role) in setOf(
+                com.example.data.auth.RoleUtils.ROLE_OWNER,
+                com.example.data.auth.RoleUtils.ROLE_PARTNER
+            )
+        } > 1
         overview.partnerBreakdowns.forEach { b ->
             rows.add(
                 ExcelRowSpec(
                     cells = listOf(
                         ExcelCell.Text(b.partnerName, STYLE_TEXT_BOLD),
-                        ExcelCell.Text(b.role, STYLE_TEXT),
+                        ExcelCell.Text(formatDisplayRole(b.role, isTamil, isMultiPartnerOverview), STYLE_TEXT),
                         ExcelCell.CurrencyInr(b.recorded),
                         ExcelCell.CurrencyInr(b.received),
                         ExcelCell.CurrencyInr(b.due),
@@ -2038,13 +2093,14 @@ object ExcelReportBuilders {
                 )
             )
             val entHeaderIdx = entRows.size
+            val isMultiPartnerWd = statuses.size > 1
             statuses.forEach { s ->
                 val takenTotal = s.takenShare + s.takenInvestment + s.takenPersonalUse
                 entRows.add(
                     ExcelRowSpec(
                         cells = listOf(
                             ExcelCell.Text(s.partnerName, STYLE_TEXT_BOLD),
-                            ExcelCell.Text(s.role, STYLE_TEXT),
+                            ExcelCell.Text(formatDisplayRole(s.role, isTamil, isMultiPartnerWd), STYLE_TEXT),
                             ExcelCell.Percentage(s.percentage),
                             ExcelCell.CurrencyInr(s.remainingShare),
                             ExcelCell.CurrencyInr(s.remainingInvestment),
@@ -2073,7 +2129,7 @@ object ExcelReportBuilders {
     }
 
     // =========================================================================
-    // 8. BALANCE SHEET WORKBOOK (Dual Operating Net + Period Schedule + Cash Status)
+    // 8. BALANCE SHEET WORKBOOK (Simplified Summary + Work Billed + Reconciliation + Complete Details)
     // =========================================================================
     fun buildBalanceSheetWorkbook(
         settings: AppSettingsEntity,
@@ -2084,7 +2140,7 @@ object ExcelReportBuilders {
         syncNotices: List<String> = emptyList(),
         balanceSheetSnapshot: BalanceSheetSnapshot? = null
     ): ExcelWorkbookSpec {
-        val isTamil = settings.language == "ta" || (balanceSheetSnapshot?.metadata?.isTamil == true)
+        val isTamil = settings.language.equals("ta", ignoreCase = true) || (balanceSheetSnapshot?.metadata?.isTamil == true)
         val bizName = settings.businessName.ifBlank { balanceSheetSnapshot?.metadata?.businessName ?: "AIDHUNT TRAC" }
         val contact = contactLine(settings)
         val periodLabel = balanceSheetSnapshot?.metadata?.period?.label(isTamil) ?: "Selected Reporting Period"
@@ -2096,7 +2152,7 @@ object ExcelReportBuilders {
             headerBannerRows(
                 businessName = bizName,
                 contactInfo = contact,
-                reportTitle = if (isTamil) "இருப்புநிலை மற்றும் லாப/நட்ட அறிக்கை (Balance Sheet)" else "BALANCE SHEET & DUAL OPERATING PROFITABILITY STATEMENT",
+                reportTitle = if (isTamil) "இருப்புநிலை அறிக்கை (Balance Sheet)" else "BALANCE SHEET REPORT",
                 periodLabel = periodLabel,
                 generatedAtMillis = genMillis,
                 filtersLabel = "Period: $periodLabel",
@@ -2107,18 +2163,42 @@ object ExcelReportBuilders {
         if (balanceSheetSnapshot != null) {
             val prof = balanceSheetSnapshot.profitability
             val cash = balanceSheetSnapshot.cashReconciliation
+            val ws = balanceSheetSnapshot.workSummary
+            val cs = balanceSheetSnapshot.collectionSummary
+            val es = balanceSheetSnapshot.expenseSummary
+            val balanceBreakdown = com.example.ui.util.UnifiedCashProjection.breakdownFromBalanceSheet(balanceSheetSnapshot)
 
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("PROFITABILITY & CASH METRIC", STYLE_SECTION_HEADER), ExcelCell.Text("AMOUNT / STATUS (INR)", STYLE_SECTION_HEADER))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Work Billed (by Actual Work Date)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(prof.workBilled, bold = true))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Collections Received (by Receipt Date)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(prof.totalCollections, bold = true))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Business Paid Expenses (Cash Outflow)", STYLE_TEXT), ExcelCell.CurrencyInr(prof.businessPaidExpensesNet))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Partner Personal (I Paid) Expenses", STYLE_TEXT), ExcelCell.CurrencyInr(prof.personallyFundedExpensesNet))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Total Operating Expenses (All Sources)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(prof.totalOperatingExpensesNet, bold = true))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Cash-Only Operating Net (Collections - Business Paid)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(prof.cashOnlyNet, bold = true))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Total Operating Net (Collections - All Operating Expenses)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(prof.totalOperatingNet, bold = true))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Verified Partner Withdrawals", STYLE_TEXT), ExcelCell.CurrencyInr(cash.verifiedWithdrawalsOutflows))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Opening Cash Balance", STYLE_TEXT_BOLD), ExcelCell.CashStatus(cash.openingCashBalance, bold = true, isTamil = isTamil))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Closing Cash Balance", STYLE_TEXT_BOLD), ExcelCell.CashStatus(cash.closingCashBalance, bold = true, isTamil = isTamil))))
+            rows.add(
+                ExcelRowSpec(
+                    listOf(
+                        ExcelCell.Text(if (isTamil) "இருப்புநிலைச் சுருக்கம் & கிடைக்கக்கூடிய இருப்பு" else "BALANCE SUMMARY & AVAILABLE BUSINESS BALANCE", STYLE_SECTION_HEADER),
+                        ExcelCell.Text(if (isTamil) "தொகை / நிலை (INR)" else "AMOUNT / STATUS (INR)", STYLE_SECTION_HEADER)
+                    )
+                )
+            )
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "வேலை வருமானம் (Work Billed)" else "Work Billed", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(prof.workBilled, bold = true))))
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "பெறப்பட்ட தொகை (Amount Received)" else "Amount Received", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(prof.totalCollections, bold = true))))
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "மொத்த செலவுகள் (Total Expenses)" else "Total Expenses", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(prof.totalOperatingExpensesNet, bold = true))))
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "நிகர இருப்பு (Net Balance)" else "Net Balance", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(prof.totalOperatingNet, bold = true))))
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "+ தனிப்பட்ட முறையில் செலுத்திய செலவுகள்" else "+ Personally Paid Expenses", STYLE_TEXT), ExcelCell.CurrencyInr(balanceBreakdown.personallyPaidExpenses))))
+            if (kotlin.math.abs(balanceBreakdown.otherNonCashFundedExpenses) > 0.004) {
+                rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "+ கடன் / பிற பணமில்லா செலவுகள்" else "+ Loan / Other Non-Cash Expenses", STYLE_TEXT), ExcelCell.CurrencyInr(balanceBreakdown.otherNonCashFundedExpenses))))
+            }
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "− டிஜிட்டல் / வங்கி வசூல் (UPI / Bank)" else "− Digital Receipts (UPI / Bank)", STYLE_TEXT), ExcelCell.CurrencyInr(-balanceBreakdown.digitalReceipts))))
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "− பங்குதாரர் எடுத்தது (Partner Withdrawal)" else "− Partner Withdrawal", STYLE_TEXT), ExcelCell.CurrencyInr(-balanceBreakdown.partnerWithdrawals))))
+            rows.add(
+                ExcelRowSpec(
+                    listOf(
+                        ExcelCell.Text(if (isTamil) "± ரொக்க திருத்தங்கள் (${cash.adjustmentsCount})" else "Cash Corrections (${cash.adjustmentsCount})", STYLE_TEXT),
+                        ExcelCell.CurrencyInr(balanceBreakdown.cashAdjustments)
+                    )
+                )
+            )
+            if (kotlin.math.abs(balanceBreakdown.stage3CashDelta) > 0.004) {
+                rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "± கடன் / தீர்வு ரொக்க நகர்வுகள்" else "± Loan / Settlement Cash Movements", STYLE_TEXT), ExcelCell.CurrencyInr(balanceBreakdown.stage3CashDelta))))
+            }
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "கிடைக்கக்கூடிய வணிக இருப்பு (Available Business Balance)" else "Available Business Balance", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(balanceBreakdown.calculatedAvailableCash, bold = true))))
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "ரொக்க கணக்கீட்டு நிலை" else "Cash Balance Basis", STYLE_TEXT_BOLD), ExcelCell.Text(com.example.ui.util.PlainCashStatusFormatter.statusBadgeLabel(cash.closingCashBalance, isTamil), STYLE_TEXT_BOLD))))
 
             collectDisclosureLines(balanceSheetSnapshot.disclosure, isTamil, syncNotices + balanceSheetSnapshot.metadata.reportingCriteriaNotes).forEach { notice ->
                 rows.add(ExcelRowSpec(listOf(ExcelCell.Text("DISCLOSURE", STYLE_DISCLOSURE_WARNING), ExcelCell.Text(notice, STYLE_DISCLOSURE_WARNING))))
@@ -2128,15 +2208,12 @@ object ExcelReportBuilders {
             rows.add(
                 ExcelRowSpec(
                     cells = listOf(
-                        ExcelCell.Text("PERIOD", STYLE_TABLE_HEADER),
-                        ExcelCell.Text("PERIOD START (IST)", STYLE_TABLE_HEADER),
-                        ExcelCell.Text("WORK BILLED (INR)", STYLE_TABLE_HEADER),
-                        ExcelCell.Text("COLLECTED (INR)", STYLE_TABLE_HEADER),
-                        ExcelCell.Text("BUSINESS PAID EXP (INR)", STYLE_TABLE_HEADER),
-                        ExcelCell.Text("I PAID EXP (INR)", STYLE_TABLE_HEADER),
-                        ExcelCell.Text("TOTAL OPERATING EXP (INR)", STYLE_TABLE_HEADER),
-                        ExcelCell.Text("CASH-ONLY NET (INR)", STYLE_TABLE_HEADER),
-                        ExcelCell.Text("TOTAL OPERATING NET (INR)", STYLE_TABLE_HEADER)
+                        ExcelCell.Text(if (isTamil) "காலம் (PERIOD)" else "PERIOD", STYLE_TABLE_HEADER),
+                        ExcelCell.Text(if (isTamil) "தொடக்க தேதி (IST)" else "PERIOD START (IST)", STYLE_TABLE_HEADER),
+                        ExcelCell.Text(if (isTamil) "வேலை வருமானம் (INR)" else "WORK BILLED (INR)", STYLE_TABLE_HEADER),
+                        ExcelCell.Text(if (isTamil) "பெறப்பட்ட தொகை (INR)" else "AMOUNT RECEIVED (INR)", STYLE_TABLE_HEADER),
+                        ExcelCell.Text(if (isTamil) "செலவுகள் (INR)" else "EXPENSES (INR)", STYLE_TABLE_HEADER),
+                        ExcelCell.Text(if (isTamil) "நிகர இருப்பு (INR)" else "NET BALANCE (INR)", STYLE_TABLE_HEADER)
                     ),
                     heightPoints = 22.0
                 )
@@ -2150,11 +2227,27 @@ object ExcelReportBuilders {
                             ExcelCell.IstDate(b.periodStartMillis),
                             ExcelCell.CurrencyInr(b.workBilled),
                             ExcelCell.CurrencyInr(b.totalCollected),
-                            ExcelCell.CurrencyInr(b.businessPaidExpensesNet),
-                            ExcelCell.CurrencyInr(b.personallyFundedExpensesNet),
                             ExcelCell.CurrencyInr(b.totalOperatingExpensesNet),
-                            ExcelCell.CurrencyInr(b.cashOnlyNet, bold = true),
                             ExcelCell.CurrencyInr(b.totalOperatingNet, bold = true)
+                        )
+                    )
+                )
+            }
+            val undatedRec = FinancialCalculationEngine.roundMoney(
+                balanceSheetSnapshot.disclosure.undated.undatedLegacyReceiptsAmount +
+                    balanceSheetSnapshot.disclosure.undated.undatedExplicitPaymentsAmount
+            )
+            val undatedExp = FinancialCalculationEngine.roundMoney(balanceSheetSnapshot.disclosure.undated.undatedExpensesAmount)
+            if (kotlin.math.abs(undatedRec) > 0.004 || kotlin.math.abs(undatedExp) > 0.004) {
+                rows.add(
+                    ExcelRowSpec(
+                        cells = listOf(
+                            ExcelCell.Text(if (isTamil) "தேதி பதிவில்லாத பதிவுகள் (மொத்தம் மட்டும்)" else "Undated Records (Overall Only)", STYLE_TEXT_BOLD),
+                            ExcelCell.Text("-", STYLE_TEXT),
+                            ExcelCell.CurrencyInr(0.0),
+                            ExcelCell.CurrencyInr(undatedRec),
+                            ExcelCell.CurrencyInr(undatedExp),
+                            ExcelCell.CurrencyInr(FinancialCalculationEngine.roundMoney(undatedRec - undatedExp), bold = true)
                         )
                     )
                 )
@@ -2167,28 +2260,233 @@ object ExcelReportBuilders {
                         ExcelCell.Text("", STYLE_TEXT_BOLD),
                         ExcelCell.CurrencyInr(prof.workBilled, bold = true),
                         ExcelCell.CurrencyInr(prof.totalCollections, bold = true),
-                        ExcelCell.CurrencyInr(prof.businessPaidExpensesNet, bold = true),
-                        ExcelCell.CurrencyInr(prof.personallyFundedExpensesNet, bold = true),
                         ExcelCell.CurrencyInr(prof.totalOperatingExpensesNet, bold = true),
-                        ExcelCell.CurrencyInr(prof.cashOnlyNet, bold = true),
                         ExcelCell.CurrencyInr(prof.totalOperatingNet, bold = true)
                     )
                 )
             )
 
-            val sheet = ExcelSheetSpec(
+            val summarySheet = ExcelSheetSpec(
                 name = "Balance Sheet",
-                columnWidths = listOf(24.0, 18.0, 20.0, 20.0, 22.0, 20.0, 22.0, 22.0, 24.0),
+                columnWidths = listOf(28.0, 18.0, 22.0, 22.0, 20.0, 22.0),
                 rows = rows,
                 freezeTopRows = 4,
                 autoFilterHeaderRow = headerRowIdx,
                 autoFilterLastRow = lastDataRow.coerceAtLeast(headerRowIdx)
             )
-            return ExcelWorkbookSpec(title = "$bizName - Balance Sheet ($periodLabel)", sheets = listOf(sheet))
+
+            // Sheet 2: Work Records (Work Billed)
+            val workRows = mutableListOf<ExcelRowSpec>()
+            workRows.addAll(
+                headerBannerRows(
+                    businessName = bizName,
+                    contactInfo = contact,
+                    reportTitle = if (isTamil) "வேலைப் பதிவுகள் விவரம் (Work Billed)" else "WORK RECORDS SCHEDULE (WORK BILLED)",
+                    periodLabel = periodLabel,
+                    generatedAtMillis = genMillis,
+                    filtersLabel = "Period: $periodLabel",
+                    recordCountSummary = "${ws.schedule.size} Work Entries"
+                )
+            )
+            workRows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.Text("JOB ID", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("WORK DATE (IST)", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("CUSTOMER", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("WORK TYPE", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("TRACTOR", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("BILLED (INR)", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("PAID (INR)", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("DUE (INR)", STYLE_TABLE_HEADER)
+                    ),
+                    heightPoints = 22.0
+                )
+            )
+            val workHeaderIdx = workRows.size
+            ws.schedule.forEach { j ->
+                workRows.add(
+                    ExcelRowSpec(
+                        cells = listOf(
+                            ExcelCell.IntegerNum(j.jobId),
+                            ExcelCell.IstDate(j.workTimestamp),
+                            ExcelCell.Text(j.customerName, STYLE_TEXT_BOLD),
+                            ExcelCell.Text(j.workType, STYLE_TEXT),
+                            ExcelCell.Text(j.tractorLabel, STYLE_TEXT),
+                            ExcelCell.CurrencyInr(j.totalBilled),
+                            ExcelCell.CurrencyInr(j.currentPaidOnJob),
+                            ExcelCell.CurrencyInr(j.currentPendingOnJob)
+                        )
+                    )
+                )
+            }
+            val workLastData = workRows.size
+            workRows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.Text("TOTAL (${ws.schedule.size} Jobs)", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("", STYLE_TEXT_BOLD),
+                        ExcelCell.CurrencyInr(ws.totalWorkBilled, bold = true),
+                        ExcelCell.CurrencyInr(ws.currentPaidOnPeriodWork, bold = true),
+                        ExcelCell.CurrencyInr(ws.currentUnpaidOnPeriodWork, bold = true)
+                    )
+                )
+            )
+            val workSheet = ExcelSheetSpec(
+                name = "2. Work Records",
+                columnWidths = listOf(12.0, 18.0, 24.0, 20.0, 18.0, 18.0, 18.0, 18.0),
+                rows = workRows,
+                freezeTopRows = workHeaderIdx,
+                autoFilterHeaderRow = workHeaderIdx,
+                autoFilterLastRow = workLastData.coerceAtLeast(workHeaderIdx)
+            )
+
+            // Sheet 3: Collections (Amount Received)
+            val collRows = mutableListOf<ExcelRowSpec>()
+            collRows.addAll(
+                headerBannerRows(
+                    businessName = bizName,
+                    contactInfo = contact,
+                    reportTitle = if (isTamil) "வசூல் விவரம் (Amount Received)" else "COLLECTIONS SCHEDULE (AMOUNT RECEIVED)",
+                    periodLabel = periodLabel,
+                    generatedAtMillis = genMillis,
+                    filtersLabel = "Period: $periodLabel",
+                    recordCountSummary = "${cs.schedule.size} Dated Receipts"
+                )
+            )
+            collRows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.Text("RECEIPT ID", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("COLLECTED AT (IST)", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("CUSTOMER", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("PAYMENT METHOD", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("COLLECTOR", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("AMOUNT RECEIVED (INR)", STYLE_TABLE_HEADER)
+                    ),
+                    heightPoints = 22.0
+                )
+            )
+            val collHeaderIdx = collRows.size
+            cs.schedule.forEach { r ->
+                collRows.add(
+                    ExcelRowSpec(
+                        cells = listOf(
+                            ExcelCell.IntegerNum(r.paymentId),
+                            ExcelCell.IstDateTime(r.collectedAt),
+                            ExcelCell.Text(r.customerName, STYLE_TEXT_BOLD),
+                            ExcelCell.Text(r.paymentMethod, STYLE_TEXT),
+                            ExcelCell.Text(r.collectorName.ifBlank { "Partner" }, STYLE_TEXT),
+                            ExcelCell.CurrencyInr(r.amount)
+                        )
+                    )
+                )
+            }
+            val collLastData = collRows.size
+            collRows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.Text("TOTAL (${cs.schedule.size} Receipts)", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("Cash: ${cs.cashCollected}", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("Digital: ${cs.nonCashCollected}", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("", STYLE_TEXT_BOLD),
+                        ExcelCell.CurrencyInr(cs.datedTotalCollected, bold = true)
+                    )
+                )
+            )
+            val collSheet = ExcelSheetSpec(
+                name = "3. Collections",
+                columnWidths = listOf(14.0, 20.0, 24.0, 18.0, 20.0, 22.0),
+                rows = collRows,
+                freezeTopRows = collHeaderIdx,
+                autoFilterHeaderRow = collHeaderIdx,
+                autoFilterLastRow = collLastData.coerceAtLeast(collHeaderIdx)
+            )
+
+            // Sheet 4: Expenses
+            val expRows = mutableListOf<ExcelRowSpec>()
+            expRows.addAll(
+                headerBannerRows(
+                    businessName = bizName,
+                    contactInfo = contact,
+                    reportTitle = if (isTamil) "செலவுகள் விவரம் (Expenses)" else "OPERATING EXPENSES SCHEDULE",
+                    periodLabel = periodLabel,
+                    generatedAtMillis = genMillis,
+                    filtersLabel = "Period: $periodLabel",
+                    recordCountSummary = "${es.schedule.size} Dated Expenses"
+                )
+            )
+            expRows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.Text("EXPENSE ID", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("EXPENSE DATE (IST)", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("CATEGORY", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("FUNDING SOURCE", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("DESCRIPTION", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("AMOUNT (INR)", STYLE_TABLE_HEADER)
+                    ),
+                    heightPoints = 22.0
+                )
+            )
+            val expHeaderIdx = expRows.size
+            es.schedule.forEach { e ->
+                val fundingLabel = when (e.fundingKey) {
+                    "BUSINESS" -> "Business Paid"
+                    "PERSONAL" -> "Personal (${e.paidByName})"
+                    "EXTERNAL_LOAN" -> "Loan Funded"
+                    else -> e.paidBy.ifBlank { "Unspecified" }
+                }
+                val signedAmount = if (e.isRefund) -abs(e.amount) else e.amount
+                expRows.add(
+                    ExcelRowSpec(
+                        cells = listOf(
+                            ExcelCell.IntegerNum(e.expenseId),
+                            ExcelCell.IstDate(e.dateTimestamp),
+                            ExcelCell.Text(e.expenseType, STYLE_TEXT_BOLD),
+                            ExcelCell.Text(fundingLabel, STYLE_TEXT),
+                            ExcelCell.Text(e.description.ifBlank { "-" }, STYLE_TEXT),
+                            ExcelCell.CurrencyInr(signedAmount)
+                        )
+                    )
+                )
+            }
+            val expLastData = expRows.size
+            expRows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.Text("TOTAL (${es.schedule.size} Expenses)", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("Business Paid: ${es.businessPaid.netAmount}", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("Personal Paid: ${es.personallyFundedIPaid.netAmount}", STYLE_TEXT_BOLD),
+                        ExcelCell.Text("", STYLE_TEXT_BOLD),
+                        ExcelCell.CurrencyInr(es.combinedOperating.netAmount, bold = true)
+                    )
+                )
+            )
+            val expSheet = ExcelSheetSpec(
+                name = "4. Expenses",
+                columnWidths = listOf(14.0, 18.0, 22.0, 24.0, 28.0, 20.0),
+                rows = expRows,
+                freezeTopRows = expHeaderIdx,
+                autoFilterHeaderRow = expHeaderIdx,
+                autoFilterLastRow = expLastData.coerceAtLeast(expHeaderIdx)
+            )
+
+            return ExcelWorkbookSpec(
+                title = "$bizName - Balance Sheet ($periodLabel)",
+                sheets = listOf(summarySheet, workSheet, collSheet, expSheet)
+            )
         } else {
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Amount Received (Collections)", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(totalSales, bold = true))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Total Operating Expenses", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(totalExpenses, bold = true))))
-            rows.add(ExcelRowSpec(listOf(ExcelCell.Text("Net Operating Balance", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(netBalance, bold = true))))
+            val totalWorkBilled = FinancialCalculationEngine.roundMoney(periodSummary.sumOf { it.workBilled })
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "வேலை வருமானம்" else "Work Billed", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(totalWorkBilled, bold = true))))
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "பெறப்பட்ட தொகை" else "Amount Received", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(totalSales, bold = true))))
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "மொத்த செலவுகள்" else "Total Expenses", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(totalExpenses, bold = true))))
+            rows.add(ExcelRowSpec(listOf(ExcelCell.Text(if (isTamil) "நிகர இருப்பு" else "Net Balance", STYLE_TEXT_BOLD), ExcelCell.CurrencyInr(netBalance, bold = true))))
             syncNotices.forEach { notice ->
                 rows.add(ExcelRowSpec(listOf(ExcelCell.Text("DISCLOSURE", STYLE_DISCLOSURE_WARNING), ExcelCell.Text(notice, STYLE_DISCLOSURE_WARNING))))
             }
@@ -2197,6 +2495,7 @@ object ExcelReportBuilders {
                 ExcelRowSpec(
                     cells = listOf(
                         ExcelCell.Text("PERIOD / DATE", STYLE_TABLE_HEADER),
+                        ExcelCell.Text("WORK BILLED (INR)", STYLE_TABLE_HEADER),
                         ExcelCell.Text("AMOUNT RECEIVED (INR)", STYLE_TABLE_HEADER),
                         ExcelCell.Text("EXPENSES (INR)", STYLE_TABLE_HEADER),
                         ExcelCell.Text("NET BALANCE (INR)", STYLE_TABLE_HEADER)
@@ -2210,6 +2509,7 @@ object ExcelReportBuilders {
                     ExcelRowSpec(
                         cells = listOf(
                             ExcelCell.Text(r.periodLabel, STYLE_TEXT_BOLD),
+                            ExcelCell.CurrencyInr(r.workBilled),
                             ExcelCell.CurrencyInr(r.sales),
                             ExcelCell.CurrencyInr(r.expenses),
                             ExcelCell.CurrencyInr(r.balance, bold = true)
@@ -2222,6 +2522,7 @@ object ExcelReportBuilders {
                 ExcelRowSpec(
                     cells = listOf(
                         ExcelCell.Text("TOTAL (${periodSummary.size} Periods)", STYLE_TEXT_BOLD),
+                        ExcelCell.CurrencyInr(totalWorkBilled, bold = true),
                         ExcelCell.CurrencyInr(totalSales, bold = true),
                         ExcelCell.CurrencyInr(totalExpenses, bold = true),
                         ExcelCell.CurrencyInr(netBalance, bold = true)
@@ -2230,7 +2531,7 @@ object ExcelReportBuilders {
             )
             val sheet = ExcelSheetSpec(
                 name = "Balance Sheet",
-                columnWidths = listOf(28.0, 22.0, 22.0, 22.0),
+                columnWidths = listOf(28.0, 22.0, 22.0, 20.0, 22.0),
                 rows = rows,
                 freezeTopRows = headerRowIdx,
                 autoFilterHeaderRow = headerRowIdx,
@@ -2415,11 +2716,11 @@ object ExcelReportBuilders {
         rows.add(
             ExcelRowSpec(
                 cells = listOf(
-                    ExcelCell.Text("Period Distributable Profit (Whole Business)", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("Profit to Share This Period (Whole Business)", STYLE_TEXT_BOLD),
                     ExcelCell.CurrencyInr(statement.partnerSummary.periodDistributableProfit, bold = true),
-                    ExcelCell.Text("Partner Period Earned Profit Share", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("Profit Earned This Period", STYLE_TEXT_BOLD),
                     ExcelCell.CurrencyInr(targetAccounts.sumOf { it.periodEarnedProfitShare }, bold = true),
-                    ExcelCell.Text("Cumulative All-Time Withdrawable Entitlement", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("Remaining Amount to Receive — All Time", STYLE_TEXT_BOLD),
                     ExcelCell.CurrencyInr(targetAccounts.sumOf { it.cumulativeLiveEntitlement }, bold = true)
                 )
             )
@@ -2443,22 +2744,23 @@ object ExcelReportBuilders {
                     ExcelCell.Text("PARTNER NAME", STYLE_TABLE_HEADER),
                     ExcelCell.Text("ROLE", STYLE_TABLE_HEADER),
                     ExcelCell.Text("SHARE %", STYLE_TABLE_HEADER),
-                    ExcelCell.Text("PERIOD EARNED PROFIT (INR)", STYLE_TABLE_HEADER),
-                    ExcelCell.Text("PERIOD I PAID INVESTED (INR)", STYLE_TABLE_HEADER),
-                    ExcelCell.Text("PERIOD WITHDRAWN (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("PROFIT EARNED THIS PERIOD (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("PERSONAL EXPENSES PAID (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("MONEY TAKEN THIS PERIOD (INR)", STYLE_TABLE_HEADER),
                     ExcelCell.Text("PERIOD NET CHANGE (INR)", STYLE_TABLE_HEADER),
-                    ExcelCell.Text("ALL-TIME TOTAL TO GET (INR)", STYLE_TABLE_HEADER)
+                    ExcelCell.Text("REMAINING AMOUNT TO RECEIVE — ALL TIME (INR)", STYLE_TABLE_HEADER)
                 ),
                 heightPoints = 22.0
             )
         )
         val headerRowIdx = rows.size
+        val isMultiPartnerAcct = statement.partnerSummary.periodAccounts.size > 1
         targetAccounts.forEach { p ->
             rows.add(
                 ExcelRowSpec(
                     cells = listOf(
                         ExcelCell.Text(p.partnerName, STYLE_TEXT_BOLD),
-                        ExcelCell.Text(p.role, STYLE_TEXT),
+                        ExcelCell.Text(formatDisplayRole(p.role, isTamil, isMultiPartnerAcct), STYLE_TEXT),
                         ExcelCell.Percentage(p.profitSharePercentage),
                         ExcelCell.CurrencyInr(p.periodEarnedProfitShare),
                         ExcelCell.CurrencyInr(p.periodPersonalInvestmentsIPaid),
@@ -2476,7 +2778,7 @@ object ExcelReportBuilders {
             rows.add(
                 ExcelRowSpec(
                     cells = listOf(
-                        ExcelCell.Text("CUMULATIVE ALL-TIME ENTITLEMENT BREAKDOWN (INVARIANT UNDER MONTH FILTERS)", STYLE_SECTION_HEADER)
+                        ExcelCell.Text("ALL-TIME REMAINING BREAKDOWN (UNCHANGED BY DATE FILTER)", STYLE_SECTION_HEADER)
                     )
                 )
             )
@@ -2632,14 +2934,14 @@ object ExcelReportBuilders {
         rows.add(
             ExcelRowSpec(
                 cells = listOf(
-                    ExcelCell.Text("Calculated Transaction Base Cash", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("Cash from Transactions", STYLE_TEXT_BOLD),
                     ExcelCell.CurrencyInr(calculatedBaseCash, bold = true),
-                    ExcelCell.Text("Confirmed Net Cash Adjustments", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("Cash Corrections", STYLE_TEXT_BOLD),
                     if (isVerified) ExcelCell.CurrencyInr(confirmedDeltaRupees, bold = true)
-                    else ExcelCell.Text("Unverified (Pending Cloud Confirmation)", STYLE_DISCLOSURE_WARNING),
-                    ExcelCell.Text("Effective Business Cash Balance", STYLE_TEXT_BOLD),
+                    else ExcelCell.Text("Cash update waiting to sync", STYLE_DISCLOSURE_WARNING),
+                    ExcelCell.Text("Available Business Cash", STYLE_TEXT_BOLD),
                     if (isVerified) ExcelCell.CurrencyInr(effectiveCash, bold = true)
-                    else ExcelCell.Text("Unverified", STYLE_DISCLOSURE_WARNING)
+                    else ExcelCell.Text("Cash update waiting to sync", STYLE_DISCLOSURE_WARNING)
                 )
             )
         )
@@ -2706,7 +3008,7 @@ object ExcelReportBuilders {
                     ExcelCell.Text("", STYLE_TEXT_BOLD),
                     ExcelCell.CurrencyInr(netSumRs, bold = true),
                     if (isVerified) ExcelCell.CurrencyInr(effectiveCash, bold = true)
-                    else ExcelCell.Text("Unverified", STYLE_DISCLOSURE_WARNING),
+                    else ExcelCell.Text("Cash update waiting to sync", STYLE_DISCLOSURE_WARNING),
                     ExcelCell.Text("", STYLE_TEXT_BOLD)
                 )
             )
@@ -2724,6 +3026,418 @@ object ExcelReportBuilders {
         return ExcelWorkbookSpec(
             title = "$bizName - Cash Adjustment Audit",
             sheets = listOf(sheet)
+        )
+    }
+
+    // =========================================================================
+    // 12. MY ACCOUNT STATEMENT WORKBOOK (.xlsx — Partner Individual Statement)
+    // =========================================================================
+    fun buildMyAccountStatementWorkbook(
+        snapshot: MyAccountSnapshot,
+        settings: AppSettingsEntity
+    ): ExcelWorkbookSpec {
+        val isTamil = settings.language == "ta"
+        val bizName = settings.businessName.ifBlank { snapshot.businessName.ifBlank { "AIDHUNT TRAC" } }
+        val contact = contactLine(settings)
+        val genMillis = System.currentTimeMillis()
+        val account = snapshot.signedAccount
+        val cash = snapshot.cashProjection
+
+        // Sheet 1: 1. My Account Summary
+        val s1Rows = mutableListOf<ExcelRowSpec>()
+        s1Rows.addAll(
+            headerBannerRows(
+                businessName = bizName,
+                contactInfo = contact,
+                reportTitle = if (isTamil) "எனது கணக்கு அறிக்கை — ${snapshot.actorName}" else "MY ACCOUNT STATEMENT — ${snapshot.actorName}",
+                periodLabel = if (isTamil) "முழு காலக் கணக்கு (All-Time)" else "All-Time Individual Partner Statement",
+                generatedAtMillis = genMillis,
+                filtersLabel = "${snapshot.actorName} (${snapshot.displayRole(isTamil)})",
+                recordCountSummary = "${snapshot.workSummary.uniqueJobs.size} Jobs | ${snapshot.collectionsSummary.paymentsCollectedByMe.size} Collections | ${snapshot.withdrawalsSummary.receivedByMe.size} Withdrawals"
+            )
+        )
+        s1Rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("ACCOUNT ITEM", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("VALUE (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("DETAILS", STYLE_TABLE_HEADER)
+                ),
+                heightPoints = 22.0
+            )
+        )
+        val s1HeaderIdx = s1Rows.size
+        if (account != null) {
+            fun addRow(label: String, cell: ExcelCell, detail: String) {
+                s1Rows.add(
+                    ExcelRowSpec(
+                        cells = listOf(
+                            ExcelCell.Text(label, STYLE_TEXT_BOLD),
+                            cell,
+                            ExcelCell.Text(detail, STYLE_TEXT)
+                        )
+                    )
+                )
+            }
+            addRow("Partner Name & Share", ExcelCell.Text(account.shareBadgeLabel(isTamil), STYLE_TEXT_BOLD), "${snapshot.actorName} (${snapshot.displayRole(isTamil)})")
+            addRow("Profit Share Earned", ExcelCell.CurrencyInr(account.totalEarnedProfit, bold = true), "All-time earned share of distributable profit")
+            addRow("Withdrawn from Share", ExcelCell.CurrencyInr(account.profitTaken), "Cumulative withdrawals applied to profit share")
+            addRow("Remaining Profit Share (Signed)", ExcelCell.CurrencyInr(account.signedRemainingProfit, bold = true), "True signed balance (negative indicates historical excess withdrawal)")
+            addRow("Personal Expenses to Receive", ExcelCell.CurrencyInr(account.reimbursementRemaining, bold = true), "Business expenses paid personally (I Paid) pending reimbursement")
+            addRow("Outstanding Partner Advance", ExcelCell.CurrencyInr(account.confirmedAdvanceOutstanding), "Confirmed Partner Advance balance (separate from historical excess)")
+            addRow("Total to Get (All-Time Entitlement)", ExcelCell.CurrencyInr(account.availableFromOwnEntitlement, bold = true), "Remaining Profit Share + Personal Expenses to Receive")
+            if (cash != null) {
+                addRow("Shared Business Cash Available", ExcelCell.CurrencyInr(cash.authoritativeAvailableCash, bold = true), cash.shortStatusLabel(isTamil))
+            }
+            if (account.hasHistoricalExcess) {
+                s1Rows.add(
+                    ExcelRowSpec(
+                        cells = listOf(
+                            ExcelCell.Text("HISTORICAL EXCESS NOTICE", STYLE_DISCLOSURE_WARNING),
+                            ExcelCell.CurrencyInr(account.historicalExcessRequiringReview, bold = true),
+                            ExcelCell.Text("Requires Partner review; NOT auto-converted to confirmed Partner Advance", STYLE_DISCLOSURE_WARNING)
+                        )
+                    )
+                )
+            }
+        }
+        val sheet1 = ExcelSheetSpec(
+            name = "1. My Account Summary",
+            columnWidths = listOf(34.0, 22.0, 56.0),
+            rows = s1Rows,
+            freezeTopRows = s1HeaderIdx,
+            autoFilterHeaderRow = s1HeaderIdx,
+            autoFilterLastRow = s1Rows.size.coerceAtLeast(s1HeaderIdx)
+        )
+
+        // Sheet 2: 2. My Work
+        val s2Rows = mutableListOf<ExcelRowSpec>()
+        s2Rows.addAll(
+            headerBannerRows(
+                businessName = bizName,
+                contactInfo = contact,
+                reportTitle = "MY WORK ENTRIES (DEDUPLICATED) — ${snapshot.actorName}",
+                periodLabel = "All-Time",
+                generatedAtMillis = genMillis,
+                filtersLabel = "Entered By Me or Operated By Me",
+                recordCountSummary = "${snapshot.workSummary.uniqueJobs.size} Unique Jobs"
+            )
+        )
+        s2Rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("BILL REF", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("WORK DATE (IST)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("CUSTOMER", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("WORK TYPE", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("TRACTOR", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("DURATION (MIN)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("BILLED (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("PAID (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("DUE (INR)", STYLE_TABLE_HEADER)
+                ),
+                heightPoints = 22.0
+            )
+        )
+        val s2HeaderIdx = s2Rows.size
+        snapshot.workSummary.uniqueJobs.forEach { j ->
+            s2Rows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.Text(ReceiptReferenceFormatter.workBillRef(snapshot.workspaceId, j.id), STYLE_TEXT_BOLD),
+                        ExcelCell.IstDate(j.startTimeMillis.takeIf { it > 0L } ?: j.createdAt),
+                        ExcelCell.Text(j.customerName, STYLE_TEXT_BOLD),
+                        ExcelCell.Text(j.workType, STYLE_TEXT),
+                        ExcelCell.Text(j.tractorLabel, STYLE_TEXT),
+                        ExcelCell.IntegerNum(j.durationMinutes),
+                        ExcelCell.CurrencyInr(j.totalAmount),
+                        ExcelCell.CurrencyInr(j.amountReceived),
+                        ExcelCell.CurrencyInr(j.pendingAmount)
+                    )
+                )
+            )
+        }
+        val s2LastDataRow = s2Rows.size
+        s2Rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("TOTAL (${snapshot.workSummary.uniqueJobs.size} Jobs)", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD),
+                    ExcelCell.IntegerNum(snapshot.workSummary.totalDurationMinutes, bold = true),
+                    ExcelCell.CurrencyInr(snapshot.workSummary.totalUniqueBilled, bold = true),
+                    ExcelCell.CurrencyInr(snapshot.workSummary.totalUniqueReceived, bold = true),
+                    ExcelCell.CurrencyInr(snapshot.workSummary.totalUniquePending, bold = true)
+                )
+            )
+        )
+        val sheet2 = ExcelSheetSpec(
+            name = "2. My Work",
+            columnWidths = listOf(16.0, 18.0, 24.0, 20.0, 18.0, 16.0, 18.0, 18.0, 18.0),
+            rows = s2Rows,
+            freezeTopRows = s2HeaderIdx,
+            autoFilterHeaderRow = s2HeaderIdx,
+            autoFilterLastRow = s2LastDataRow.coerceAtLeast(s2HeaderIdx)
+        )
+
+        // Sheet 3: 3. My Collections
+        val s3Rows = mutableListOf<ExcelRowSpec>()
+        s3Rows.addAll(
+            headerBannerRows(
+                businessName = bizName,
+                contactInfo = contact,
+                reportTitle = "MY COLLECTIONS RECEIVED — ${snapshot.actorName}",
+                periodLabel = "All-Time",
+                generatedAtMillis = genMillis,
+                filtersLabel = "Collector: ${snapshot.actorName}",
+                recordCountSummary = "${snapshot.collectionsSummary.paymentsCollectedByMe.size} Receipts"
+            )
+        )
+        s3Rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("RECEIPT REF", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("DATE (IST)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("CUSTOMER", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("METHOD", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("AMOUNT (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("NOTES", STYLE_TABLE_HEADER)
+                ),
+                heightPoints = 22.0
+            )
+        )
+        val s3HeaderIdx = s3Rows.size
+        snapshot.collectionsSummary.paymentsCollectedByMe.forEach { p ->
+            s3Rows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.Text(ReceiptReferenceFormatter.paymentReceiptRef(snapshot.workspaceId, p.id), STYLE_TEXT_BOLD),
+                        ExcelCell.IstDateTime(p.collectedAt.takeIf { it > 0L } ?: p.createdAt),
+                        ExcelCell.Text(p.customerName.ifBlank { "Customer #${p.customerId}" }, STYLE_TEXT_BOLD),
+                        ExcelCell.Text(p.paymentMethod, STYLE_TEXT),
+                        ExcelCell.CurrencyInr(p.amount),
+                        ExcelCell.Text(p.notes.ifBlank { "-" }, STYLE_TEXT)
+                    )
+                )
+            )
+        }
+        val s3LastDataRow = s3Rows.size
+        s3Rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("TOTAL (${snapshot.collectionsSummary.paymentsCollectedByMe.size})", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("Cash: ${snapshot.collectionsSummary.cashCollected}", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("Non-Cash: ${snapshot.collectionsSummary.nonCashCollected}", STYLE_TEXT_BOLD),
+                    ExcelCell.CurrencyInr(snapshot.collectionsSummary.totalCollected, bold = true),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD)
+                )
+            )
+        )
+        val sheet3 = ExcelSheetSpec(
+            name = "3. My Collections",
+            columnWidths = listOf(16.0, 22.0, 24.0, 16.0, 18.0, 28.0),
+            rows = s3Rows,
+            freezeTopRows = s3HeaderIdx,
+            autoFilterHeaderRow = s3HeaderIdx,
+            autoFilterLastRow = s3LastDataRow.coerceAtLeast(s3HeaderIdx)
+        )
+
+        // Sheet 4: 4. My Expenses
+        val allMyExpenses = (snapshot.expensesSummary.personallyPaidByMe + snapshot.expensesSummary.businessPaidByMe)
+            .sortedByDescending { it.dateTimestamp.takeIf { ts -> ts > 0L } ?: it.createdAt }
+        val s4Rows = mutableListOf<ExcelRowSpec>()
+        s4Rows.addAll(
+            headerBannerRows(
+                businessName = bizName,
+                contactInfo = contact,
+                reportTitle = "MY EXPENSES (PERSONAL VS BUSINESS PAID) — ${snapshot.actorName}",
+                periodLabel = "All-Time",
+                generatedAtMillis = genMillis,
+                filtersLabel = "Member: ${snapshot.actorName}",
+                recordCountSummary = "${allMyExpenses.size} Expense Entries"
+            )
+        )
+        s4Rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("DATE (IST)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("CATEGORY", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("FUNDING SOURCE", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("TRACTOR", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("AMOUNT (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("NOTES", STYLE_TABLE_HEADER)
+                ),
+                heightPoints = 22.0
+            )
+        )
+        val s4HeaderIdx = s4Rows.size
+        allMyExpenses.forEach { e ->
+            val isPersonal = e.paidBy.equals("I Paid", ignoreCase = true)
+            s4Rows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.IstDate(e.dateTimestamp.takeIf { it > 0L } ?: e.createdAt),
+                        ExcelCell.Text(e.expenseType, STYLE_TEXT_BOLD),
+                        ExcelCell.Text(if (isPersonal) "Personal (To Receive)" else "Business Cash Paid", STYLE_TEXT),
+                        ExcelCell.Text(e.tractorLabel.ifBlank { "-" }, STYLE_TEXT),
+                        ExcelCell.CurrencyInr(e.amount),
+                        ExcelCell.Text(e.description.ifBlank { "-" }, STYLE_TEXT)
+                    )
+                )
+            )
+        }
+        val s4LastDataRow = s4Rows.size
+        s4Rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("TOTAL (${allMyExpenses.size})", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("Personal: ${snapshot.expensesSummary.totalPersonallyPaid}", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("Business: ${snapshot.expensesSummary.totalBusinessPaid}", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD),
+                    ExcelCell.CurrencyInr(snapshot.expensesSummary.totalPersonallyPaid + snapshot.expensesSummary.totalBusinessPaid, bold = true),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD)
+                )
+            )
+        )
+        val sheet4 = ExcelSheetSpec(
+            name = "4. My Expenses",
+            columnWidths = listOf(18.0, 22.0, 24.0, 18.0, 18.0, 28.0),
+            rows = s4Rows,
+            freezeTopRows = s4HeaderIdx,
+            autoFilterHeaderRow = s4HeaderIdx,
+            autoFilterLastRow = s4LastDataRow.coerceAtLeast(s4HeaderIdx)
+        )
+
+        // Sheet 5: 5. My Withdrawals
+        val s5Rows = mutableListOf<ExcelRowSpec>()
+        s5Rows.addAll(
+            headerBannerRows(
+                businessName = bizName,
+                contactInfo = contact,
+                reportTitle = "MY WITHDRAWALS & ADVANCES — ${snapshot.actorName}",
+                periodLabel = "All-Time",
+                generatedAtMillis = genMillis,
+                filtersLabel = "Partner: ${snapshot.actorName}",
+                recordCountSummary = "${snapshot.withdrawalsSummary.receivedByMe.size} Withdrawals"
+            )
+        )
+        s5Rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("DATE (IST)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("CATEGORY", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("AMOUNT (INR)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("NOTES", STYLE_TABLE_HEADER)
+                ),
+                heightPoints = 22.0
+            )
+        )
+        val s5HeaderIdx = s5Rows.size
+        snapshot.withdrawalsSummary.receivedByMe.forEach { w ->
+            s5Rows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.IstDateTime(w.timestamp.takeIf { it > 0L } ?: w.createdAt),
+                        ExcelCell.Text(w.category, STYLE_TEXT_BOLD),
+                        ExcelCell.CurrencyInr(w.amount),
+                        ExcelCell.Text(w.note.ifBlank { "-" }, STYLE_TEXT)
+                    )
+                )
+            )
+        }
+        val s5LastDataRow = s5Rows.size
+        s5Rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("TOTAL (${snapshot.withdrawalsSummary.receivedByMe.size})", STYLE_TEXT_BOLD),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD),
+                    ExcelCell.CurrencyInr(snapshot.withdrawalsSummary.totalReceivedByMe, bold = true),
+                    ExcelCell.Text("", STYLE_TEXT_BOLD)
+                )
+            )
+        )
+        val sheet5 = ExcelSheetSpec(
+            name = "5. My Withdrawals",
+            columnWidths = listOf(22.0, 26.0, 20.0, 36.0),
+            rows = s5Rows,
+            freezeTopRows = s5HeaderIdx,
+            autoFilterHeaderRow = s5HeaderIdx,
+            autoFilterLastRow = s5LastDataRow.coerceAtLeast(s5HeaderIdx)
+        )
+
+        return ExcelWorkbookSpec(
+            title = "$bizName - My Account Statement (${snapshot.actorName})",
+            sheets = listOf(sheet1, sheet2, sheet3, sheet4, sheet5)
+        )
+    }
+
+    // =========================================================================
+    // 13. MY ACTIVITY REPORT WORKBOOK (.xlsx — Partner & Operator Safe)
+    // =========================================================================
+    fun buildMyActivityReportWorkbook(
+        snapshot: MyAccountSnapshot,
+        settings: AppSettingsEntity
+    ): ExcelWorkbookSpec {
+        val isTamil = settings.language.equals("TA", ignoreCase = true)
+        val bizName = settings.businessName.ifBlank { snapshot.businessName.ifBlank { "AIDHUNT TRAC" } }
+        val contact = contactLine(settings)
+        val genMillis = System.currentTimeMillis()
+
+        val rows = mutableListOf<ExcelRowSpec>()
+        rows.addAll(
+            headerBannerRows(
+                businessName = bizName,
+                contactInfo = contact,
+                reportTitle = if (isTamil) "என் செயல்பாட்டு அறிக்கை — ${snapshot.actorName}" else "MY ACTIVITY REPORT — ${snapshot.actorName}",
+                periodLabel = snapshot.dateFilter.selectionLabel(isTamil),
+                generatedAtMillis = genMillis,
+                filtersLabel = "${snapshot.actorName} (${snapshot.displayRole(isTamil)}) • Category: ${snapshot.categoryFilter.label(isTamil)}",
+                recordCountSummary = "${snapshot.activities.size} Activity Event(s)"
+            )
+        )
+        rows.add(
+            ExcelRowSpec(
+                cells = listOf(
+                    ExcelCell.Text("DATE & TIME (IST)", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("CATEGORY", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("SHORT REF", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("ACTIVITY", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("DETAILS", STYLE_TABLE_HEADER),
+                    ExcelCell.Text("AMOUNT (INR)", STYLE_TABLE_HEADER)
+                ),
+                heightPoints = 22.0
+            )
+        )
+        val headerIdx = rows.size
+        snapshot.activities.forEach { item ->
+            rows.add(
+                ExcelRowSpec(
+                    cells = listOf(
+                        ExcelCell.IstDateTime(item.timestampMillis),
+                        ExcelCell.Text(item.category.label(isTamil), STYLE_TEXT_BOLD),
+                        ExcelCell.Text(item.shortRef ?: "-", STYLE_TEXT),
+                        ExcelCell.Text(item.title(isTamil), STYLE_TEXT_BOLD),
+                        ExcelCell.Text(item.subtitle(isTamil), STYLE_TEXT),
+                        item.amount?.let { ExcelCell.CurrencyInr(it) } ?: ExcelCell.Text("-", STYLE_TEXT)
+                    )
+                )
+            )
+        }
+        val sheet1 = ExcelSheetSpec(
+            name = "1. My Activities",
+            columnWidths = listOf(22.0, 16.0, 14.0, 28.0, 32.0, 18.0),
+            rows = rows,
+            freezeTopRows = headerIdx,
+            autoFilterHeaderRow = headerIdx,
+            autoFilterLastRow = rows.size.coerceAtLeast(headerIdx)
+        )
+
+        return ExcelWorkbookSpec(
+            title = "$bizName - My Activity Report (${snapshot.actorName})",
+            sheets = listOf(sheet1)
         )
     }
 }

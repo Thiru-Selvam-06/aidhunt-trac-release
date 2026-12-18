@@ -335,7 +335,7 @@ fun LoginScreen(
         // Direct OTP dispatch via Firebase Phone Authentication - NO pre-OTP Firestore lookup gate
         isRequestingOtpLocally = true
         val sendWatchdog = coroutineScope.launch {
-            delay(15000L)
+            delay(65000L)
             if (isRequestingOtpLocally) {
                 isRequestingOtpLocally = false
                 activeErrorState = LoginErrorState(
@@ -921,10 +921,18 @@ fun LoginScreen(
                                             color = Color(0xFF0B532E),
                                             modifier = Modifier
                                                 .clickable {
-                                                    resendCountdown = 28
-                                                    onSendOtpRequested?.invoke(phoneNumber.trim(), {}, { err ->
-                                                        activeErrorState = mapRawErrorToLoginError(err, isTamil)
-                                                    })
+                                                    val resendPhone = com.example.data.firebase.normalizePhoneNumber(phoneNumber)
+                                                        .ifBlank { phoneNumber.trim() }
+                                                    val triggerResend: () -> Unit = object : Function0<Unit> {
+                                                        override fun invoke() {
+                                                            val self = this
+                                                            resendCountdown = 28
+                                                            onSendOtpRequested?.invoke(resendPhone, {}, { err ->
+                                                                activeErrorState = mapRawErrorToLoginError(err, isTamil, onRetry = { self.invoke() })
+                                                            })
+                                                        }
+                                                    }
+                                                    triggerResend()
                                                 }
                                                 .testTag("resend_otp_button")
                                         )
@@ -1253,7 +1261,16 @@ fun LoginScreen(
             // ─────────────────────────────────────────────────────────────
             activeErrorState?.let { err ->
                 CustomLoginErrorDialog(
-                    errorState = err,
+                    errorState = if (err.onPrimaryAction != null) {
+                        err.copy(
+                            onPrimaryAction = {
+                                activeErrorState = null
+                                err.onPrimaryAction.invoke()
+                            }
+                        )
+                    } else {
+                        err
+                    },
                     onDismiss = {
                         activeErrorState = null
                         isVerifyingOtp = false
@@ -1555,6 +1572,34 @@ private fun mapRawErrorToLoginError(
                 dismissLabel = if (isTamil) "மூடு" else "Close"
             )
         }
+        lower.contains("demo-aidhunt-v16") ||
+        lower.contains("local firebase emulator") ||
+        lower.contains("api key not valid") -> {
+            LoginErrorState(
+                title = if (isTamil) "டெமோ எமுலேட்டர் தேவை" else "Demo emulator required",
+                message = if (isTamil) {
+                    "உற்பத்தி தரவைப் (trac-aidhunt) பாதுகாக்க தனிமைப்படுத்தப்பட்ட டெமோ கட்டமைப்பு (demo-aidhunt-v16) இயங்குகிறது. உள்நுழைய உள்ளூர் Firebase Emulator (deviceTest) அல்லது கையொப்பமிட்ட release பதிப்பைப் பயன்படுத்தவும்."
+                } else {
+                    "Isolated demo Firebase (demo-aidhunt-v16) is active to protect production data (trac-aidhunt). Interactive sign-in requires local Firebase Emulators (deviceTest build) or the signed release APK."
+                },
+                dismissLabel = if (isTamil) "சரி" else "OK"
+            )
+        }
+        lower.contains("not initialized") ||
+        lower.contains("not configured") ||
+        lower.contains("configuration unavailable") ||
+        lower.contains("google-services") ||
+        lower.contains("firebaseapp") -> {
+            LoginErrorState(
+                title = if (isTamil) "Firebase கட்டமைப்பு இல்லை" else "Firebase configuration unavailable",
+                message = if (isTamil) {
+                    "இந்தப் பதிப்பில் Firebase உள்ளமைவு (google-services.json) இல்லை. உள்நுழைய கட்டமைக்கப்பட்ட release அல்லது demo பதிப்பைப் பயன்படுத்தவும்."
+                } else {
+                    "Firebase configuration (google-services.json) is missing in this preview build. Use a properly configured release or demo build to sign in."
+                },
+                dismissLabel = if (isTamil) "சரி" else "OK"
+            )
+        }
         lower.contains("network") || lower.contains("connect") || lower.contains("timeout") || lower.contains("unavailable") || lower.contains("இணைக்க முடியவில்லை") || lower.contains("இணைய") -> {
             LoginErrorState(
                 title = if (isTamil) "இணைப்பு சிக்கல்" else "Connection problem",
@@ -1592,6 +1637,54 @@ private fun mapRawErrorToLoginError(
                 title = if (isTamil) "செல்லுபடியாகாத மின்னஞ்சல்" else "Invalid email",
                 message = if (isTamil) "சரியான மின்னஞ்சல் முகவரியை உள்ளிடவும்." else "Please enter a valid email address.",
                 dismissLabel = if (isTamil) "சரி" else "OK"
+            )
+        }
+        lower.contains("web operation was canceled") ||
+        lower.contains("verification was canceled") ||
+        lower.contains("web_context_canceled") ||
+        lower.contains("web-context-canceled") ||
+        lower.contains("web_context_already_presented") ||
+        lower.contains("user_cancelled") ||
+        lower.contains("canceled by the user") ||
+        lower.contains("cancelled by the user") -> {
+            LoginErrorState(
+                title = if (isTamil) "சரிபார்ப்பு ரத்து செய்யப்பட்டது" else "Verification canceled",
+                message = if (isTamil) {
+                    "உலாவி பாதுகாப்புச் சரிபார்ப்பு முடிக்கப்படவில்லை. OTP பெற சரிபார்ப்பை முடிக்கவும் அல்லது Google / மின்னஞ்சல் மூலம் உள்நுழையவும்."
+                } else {
+                    "The browser security check was closed before finishing. Please try again and complete the verification, or sign in with Google or Email."
+                },
+                primaryActionLabel = if (onRetry != null) (if (isTamil) "மீண்டும் முயற்சி" else "Try Again") else null,
+                onPrimaryAction = onRetry,
+                dismissLabel = if (isTamil) "மூடு" else "Close"
+            )
+        }
+        lower.contains("missing-client-identifier") ||
+        lower.contains("missing_client_identifier") ||
+        lower.contains("missing a valid app identifier") ||
+        lower.contains("captcha_check_failed") ||
+        lower.contains("captcha-check-failed") ||
+        lower.contains("missing_recaptcha_token") ||
+        lower.contains("invalid_recaptcha_token") ||
+        lower.contains("invalid_recaptcha_action") ||
+        lower.contains("app verification") ||
+        lower.contains("recaptcha") ||
+        lower.contains("play_integrity") ||
+        lower.contains("play integrity") ||
+        lower.contains("playintegrity") ||
+        lower.contains("app-not-authorized") ||
+        lower.contains("app_not_authorized") ||
+        lower.contains("not authorized to use firebase authentication") -> {
+            LoginErrorState(
+                title = if (isTamil) "செயலி சரிபார்ப்பு தேவை" else "App verification failed",
+                message = if (isTamil) {
+                    "பாதுகாப்புச் சரிபார்ப்பை முடிக்க முடியவில்லை. மீண்டும் முயற்சிக்கவும் அல்லது Google / மின்னஞ்சல் மூலம் உள்நுழையவும்."
+                } else {
+                    "Security verification did not complete. Please retry and finish the browser check, or sign in with Google or Email."
+                },
+                primaryActionLabel = if (onRetry != null) (if (isTamil) "மீண்டும் முயற்சி" else "Try Again") else null,
+                onPrimaryAction = onRetry,
+                dismissLabel = if (isTamil) "மூடு" else "Close"
             )
         }
         lower.contains("too-many-requests") || lower.contains("blocked") -> {

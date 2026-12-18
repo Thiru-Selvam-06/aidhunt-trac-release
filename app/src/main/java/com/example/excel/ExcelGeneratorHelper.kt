@@ -34,6 +34,7 @@ import com.example.data.reporting.MonthlyBusinessStatementSnapshot
 import com.example.data.reporting.WithdrawalsReportSnapshot
 import com.example.pdf.BalanceSheetRow
 import com.example.pdf.PdfGeneratorHelper
+import com.example.ui.screens.account.MyAccountSnapshot
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -83,6 +84,51 @@ object ExcelGeneratorHelper {
             status = member?.optString("status").orEmpty(),
             recordWorkspaces = recordWorkspaces
         )
+        if (!permitted) {
+            runCatching {
+                android.os.Handler(android.os.Looper.getMainLooper()).post {
+                    Toast.makeText(context, "Excel export requires authorized workspace access", Toast.LENGTH_SHORT).show()
+                }
+            }
+            return false
+        }
+        return true
+    }
+
+    private fun checkOwnActivityExcelAllowed(
+        context: Context,
+        settings: AppSettingsEntity,
+        snapshot: MyAccountSnapshot
+    ): Boolean {
+        val firebaseActor = runCatching {
+            com.google.firebase.auth.FirebaseAuth.getInstance().currentUser?.uid
+        }.getOrNull()
+        val actor = firebaseActor?.takeIf { it.isNotBlank() }
+            ?: testActorUidOverride?.takeIf { it.isNotBlank() }
+            ?: PdfGeneratorHelper.testActorUidOverride.orEmpty()
+
+        val verified = context.getSharedPreferences("verified_workspace_session", Context.MODE_PRIVATE)
+        val ws = verified.getString("workspaceId", "").orEmpty()
+        val verifiedUid = verified.getString("uid", "").orEmpty()
+        val membersJson = verified.getString("members", "[]").orEmpty()
+        val members = runCatching { org.json.JSONArray(membersJson) }.getOrNull() ?: org.json.JSONArray()
+        val member = (0 until members.length()).mapNotNull { members.optJSONObject(it) }.firstOrNull {
+            it.optString("uid") == actor && it.optString("workspaceId") == ws
+        }
+        val role = com.example.data.auth.RoleUtils.normalizeRole(member?.optString("role").orEmpty())
+        val status = member?.optString("status").orEmpty()
+        val permitted = actor.isNotBlank() &&
+            actor == verifiedUid &&
+            actor == snapshot.actorUid &&
+            ws.isNotBlank() &&
+            ws == settings.workspaceId &&
+            ws == snapshot.workspaceId &&
+            status.equals("ACTIVE", ignoreCase = true) &&
+            role in setOf(
+                com.example.data.auth.RoleUtils.ROLE_OWNER,
+                com.example.data.auth.RoleUtils.ROLE_PARTNER,
+                com.example.data.auth.RoleUtils.ROLE_OPERATOR
+            )
         if (!permitted) {
             runCatching {
                 android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -466,6 +512,51 @@ object ExcelGeneratorHelper {
             context = context,
             spec = spec,
             filename = "Cash_Adjustment_Audit_${System.currentTimeMillis()}.xlsx"
+        )
+    }
+
+    // =========================================================================
+    // 12. MY ACCOUNT STATEMENT (.xlsx — Partner Only)
+    // =========================================================================
+    fun generateMyAccountStatementExcel(
+        context: Context,
+        settings: AppSettingsEntity,
+        snapshot: MyAccountSnapshot
+    ): File? {
+        if (!snapshot.canExportPartnerFinancialReports) return null
+        if (!checkExcelExportAllowed(context, settings, listOf(snapshot.workspaceId))) return null
+        if (snapshot.workspaceId != settings.workspaceId) return null
+
+        val spec = ExcelReportBuilders.buildMyAccountStatementWorkbook(
+            snapshot = snapshot,
+            settings = settings
+        )
+        val cleanName = snapshot.actorName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Partner" }
+        return writeSpecToCacheFile(
+            context = context,
+            spec = spec,
+            filename = "My_Account_Statement_${cleanName}_${System.currentTimeMillis()}.xlsx"
+        )
+    }
+
+    // =========================================================================
+    // 13. MY ACTIVITY REPORT (.xlsx — Partner & Operator Safe)
+    // =========================================================================
+    fun generateMyActivityReportExcel(
+        context: Context,
+        settings: AppSettingsEntity,
+        snapshot: MyAccountSnapshot
+    ): File? {
+        if (!checkOwnActivityExcelAllowed(context, settings, snapshot)) return null
+        val spec = ExcelReportBuilders.buildMyActivityReportWorkbook(
+            snapshot = snapshot,
+            settings = settings
+        )
+        val cleanName = snapshot.actorName.replace(Regex("[^a-zA-Z0-9._-]"), "_").ifBlank { "Member" }
+        return writeSpecToCacheFile(
+            context = context,
+            spec = spec,
+            filename = "My_Activity_Report_${cleanName}_${System.currentTimeMillis()}.xlsx"
         )
     }
 

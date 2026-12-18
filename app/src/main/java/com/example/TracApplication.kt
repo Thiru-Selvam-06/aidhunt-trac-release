@@ -7,6 +7,14 @@ import com.google.firebase.FirebaseApp
 class TracApplication : Application() {
     override fun onCreate() {
         super.onCreate()
+        if (com.example.data.firebase.FirebaseEnvironment.isRobolectricUnitTest()) {
+            FirebaseApp.getApps(this).toList().forEach { app ->
+                if (app.options.projectId == com.example.data.firebase.FirebaseEnvironment.LIVE_PROJECT) {
+                    runCatching { app.delete() }
+                }
+            }
+            return
+        }
         if (BuildConfig.DEVICE_TEST || BuildConfig.LIVE_TEST || BuildConfig.PHYSICAL_TEST) {
             val demoApp = FirebaseApp.getInstance()
             com.example.data.firebase.FirebaseEnvironment.initialize(demoApp)

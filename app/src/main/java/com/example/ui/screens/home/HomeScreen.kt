@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -37,7 +38,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.rotate
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.res.painterResource
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -56,6 +59,7 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.HourglassEmpty
+import androidx.compose.material.icons.filled.Print
 import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.Money
 import androidx.compose.material.icons.filled.Payments
@@ -169,6 +173,17 @@ fun HomeScreen(
     totalCustomerDue: Double = 0.0,
     totalExpenses: Double = 0.0,
     availableBalance: Double = 0.0,
+    calculatedBalance: Double? = null,
+    cashProjection: com.example.ui.util.AuthoritativeCashProjection? = null,
+    lastCashConfirmation: com.example.ui.util.CashConfirmationRecord? = null,
+    canManageCash: Boolean = false,
+    onConfirmCash: (() -> Unit)? = null,
+    onAdjustCash: (() -> Unit)? = null,
+    onOpenCashHistory: (() -> Unit)? = null,
+    balanceBreakdown: com.example.ui.util.AvailableBalanceBreakdown? = null,
+    onOpenCollectionsReport: (() -> Unit)? = null,
+    onOpenExpensesReport: (() -> Unit)? = null,
+    onOpenWithdrawalsReport: (() -> Unit)? = null,
     cashBalanceVerifying: Boolean = false,
     displayedBalance: Double? = null,
     balanceDisplayControls: @Composable () -> Unit = {},
@@ -192,7 +207,8 @@ fun HomeScreen(
     onTriggerSync: () -> Unit = {},
     onFabClick: () -> Unit = {},
     onEditJob: ((JobEntryEntity) -> Unit)? = null,
-    onDeleteJob: (JobEntryEntity) -> Unit
+    onDeleteJob: (JobEntryEntity) -> Unit,
+    onReprintJob: ((JobEntryEntity) -> Unit)? = null
 ) {
     val context = LocalContext.current
     var selectedJob by remember { mutableStateOf<JobEntryEntity?>(null) }
@@ -299,7 +315,9 @@ fun HomeScreen(
             // 1. Redesigned Workspace Banner Card (Design C)
             item {
                 val displayName = settings.businessName.ifBlank { "AIDHUNT Agri & Tractor Services" }
-                val currentAuthUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                val currentAuthUser = runCatching {
+                    com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                }.getOrNull()
                 val currentMember = workspaceMembers.find {
                     (currentUid.isNotBlank() && it.uid == currentUid) ||
                     (currentAuthUser?.uid != null && it.uid == currentAuthUser.uid) ||
@@ -468,7 +486,7 @@ fun HomeScreen(
                     MetricCard(
                         title = if (isTamil) "மொத்த பதிவு" else "Total Recorded",
                         amount = effectiveTotalRecorded,
-                        subtitle = if (isTamil) "$recordedCustomerCount வாடிக்கையாளர்கள் · $recordedJobCount வேலைப் பதிவுகள்" else "$recordedCustomerCount Customers · $recordedJobCount Job entries (all time)",
+                        subtitle = if (isTamil) "$recordedCustomerCount வாடிக்கையாளர்கள் · $recordedJobCount வேலைகள்" else "$recordedCustomerCount Customers · $recordedJobCount Jobs",
                         icon = Icons.Default.CheckCircle,
                         containerColor = SuccessPaidGreenBg,
                         contentColor = SuccessPaidGreen,
@@ -518,58 +536,258 @@ fun HomeScreen(
 
             // Business cash requires the complete authorized financial dataset.
             if (com.example.data.auth.AuthorizationManager.canViewExpenses(isOwner, role = authenticatedUserRole)) item {
+                val effectiveBaseCash = cashProjection?.baseCalculatedCash ?: calculatedBalance
+                val effectiveAdjustmentsDelta = cashProjection?.confirmedAdjustmentsDelta ?: 0.0
+                val confirmedEditCount = cashProjection?.confirmedEdits?.size ?: 0
+                val freshness = cashProjection?.freshness
+                val statusPillColors = when (freshness) {
+                    com.example.ui.util.CashFreshnessStatus.LIVE_CONFIRMED ->
+                        Color(0xFFDCFCE7) to Color(0xFF166534)
+                    com.example.ui.util.CashFreshnessStatus.LAST_CONFIRMED_CACHED,
+                    com.example.ui.util.CashFreshnessStatus.WAITING_TO_SYNC ->
+                        Color(0xFFFEF3C7) to Color(0xFF92400E)
+                    com.example.ui.util.CashFreshnessStatus.NEEDS_CHECK ->
+                        Color(0xFFFEE2E2) to Color(0xFFB91C1C)
+                    com.example.ui.util.CashFreshnessStatus.NOT_ACTIVATED, null ->
+                        Color(0xFFF1F5F9) to Color(0xFF475569)
+                }
+                val hasDedicatedCashActions = canManageCash &&
+                    (onAdjustCash != null || onOpenCashHistory != null)
+
                 Card(
                     shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.cardColors(containerColor = AppTheme.colors.cardBg),
-                    border = CardDefaults.outlinedCardBorder().copy(brush = androidx.compose.ui.graphics.SolidColor(AppTheme.colors.cardBorder.copy(alpha = 0.7f))),
-                    modifier = Modifier.fillMaxWidth()
+                    border = CardDefaults.outlinedCardBorder().copy(
+                        brush = androidx.compose.ui.graphics.SolidColor(AppTheme.colors.cardBorder.copy(alpha = 0.7f))
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("home_available_cash_card")
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(if (responsive.isSmallPhone) 12.dp else 16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Column(modifier = Modifier.weight(1f, fill = false)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.Top
+                        ) {
+                            Column(
+                                modifier = Modifier.weight(1f, fill = false),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = if (isTamil) "கிடைக்கக்கூடிய வணிக இருப்பு" else "Available Business Balance",
+                                    fontSize = if (responsive.isSmallPhone) 12.5.sp else 13.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AppTheme.colors.textPrimary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                if (cashProjection != null) {
+                                    Surface(
+                                        shape = RoundedCornerShape(999.dp),
+                                        color = statusPillColors.first,
+                                        modifier = Modifier.testTag("home_cash_status_badge")
+                                    ) {
+                                        Text(
+                                            text = cashProjection.shortStatusLabel(
+                                                isTamil = isTamil,
+                                                hasPhysicalConfirmation = false
+                                            ),
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = statusPillColors.second,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = if (displayedBalance != null) {
+                                            if (isTamil) "திருத்தப்பட்ட காட்சி மட்டும்" else "Edited display only"
+                                        } else {
+                                            if (isTamil) "கையில் ரொக்கம்" else "Cash in hand"
+                                        },
+                                        fontSize = if (responsive.isSmallPhone) 10.5.sp else 11.sp,
+                                        color = AppTheme.colors.textMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = if (cashBalanceVerifying) {
+                                        if (isTamil) "சரிபார்க்கிறது…" else "Verifying…"
+                                    } else {
+                                        formatInr(displayedBalance ?: availableBalance, settings.currency)
+                                    },
+                                    fontSize = if (responsive.isSmallPhone) 18.sp else if (responsive.isLargePhone) 22.sp else 20.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (availableBalance < 0) AlertDueRed else DeepSageGreen,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    modifier = Modifier.testTag("home_available_cash_amount")
+                                )
+                                if (availableBalance < 0) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(
+                                        text = if (isTamil) "ரொக்கப் பற்றாக்குறை" else "Cash deficit",
+                                        fontSize = if (responsive.isSmallPhone) 10.sp else 11.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = AlertDueRed,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                        }
+
+                        if (effectiveBaseCash != null) {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFF8FAFC),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("home_cash_breakdown_box")
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isTamil) "பரிவர்த்தனை கணக்கு ரொக்கம்" else "From transactions",
+                                            fontSize = 11.5.sp,
+                                            color = Color(0xFF475569)
+                                        )
+                                        Text(
+                                            text = formatInr(effectiveBaseCash, settings.currency),
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF0F172A),
+                                            modifier = Modifier.testTag("home_cash_from_transactions")
+                                        )
+                                    }
+                                    val adjText = buildString {
+                                        if (effectiveAdjustmentsDelta > 0.0) append("+")
+                                        append(formatInr(effectiveAdjustmentsDelta, settings.currency))
+                                        if (confirmedEditCount > 0) append(" ($confirmedEditCount)")
+                                    }
+                                    val adjColor = when {
+                                        effectiveAdjustmentsDelta > 0.0 -> Color(0xFF15803D)
+                                        effectiveAdjustmentsDelta < 0.0 -> AlertDueRed
+                                        else -> Color(0xFF64748B)
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = if (isTamil) "ரொக்க திருத்தங்கள்" else "Cash corrections",
+                                            fontSize = 11.5.sp,
+                                            color = Color(0xFF475569)
+                                        )
+                                        Text(
+                                            text = adjText,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = adjColor,
+                                            modifier = Modifier.testTag("home_cash_confirmed_adjustments")
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        val statusNote = cashProjection?.explanatoryNote(isTamil).orEmpty()
+                        if (statusNote.isNotBlank()) {
                             Text(
-                                text = if (isTamil) "கிடைக்கக்கூடிய வணிக இருப்பு" else "Available Business Balance",
-                                fontSize = if (responsive.isSmallPhone) 12.sp else 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AppTheme.colors.textPrimary,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = if (displayedBalance != null) (if (isTamil) "திருத்தப்பட்ட காட்சி மட்டும்" else "Edited display only") else (if (isTamil) "கையில் ரொக்கம்" else "Cash in hand"),
-                                fontSize = if (responsive.isSmallPhone) 10.5.sp else 11.sp,
-                                color = AppTheme.colors.textMuted,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                                text = statusNote,
+                                fontSize = 11.sp,
+                                lineHeight = 15.sp,
+                                color = statusPillColors.second,
+                                modifier = Modifier.testTag("home_cash_status_note")
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = if (cashBalanceVerifying) (if (isTamil) "சரிபார்க்கிறது…" else "Verifying…") else formatInr(displayedBalance ?: availableBalance, settings.currency),
-                                fontSize = if (responsive.isSmallPhone) 16.sp else if (responsive.isLargePhone) 20.sp else 18.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (availableBalance < 0) AlertDueRed else DeepSageGreen,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
-                            balanceDisplayControls()
-                            if (availableBalance < 0) {
-                                Spacer(modifier = Modifier.height(2.dp))
-                                Text(
-                                    text = if (isTamil) "ரொக்கப் பற்றாக்குறை" else "Cash deficit",
-                                    fontSize = if (responsive.isSmallPhone) 10.sp else 11.sp,
-                                    fontWeight = FontWeight.Medium,
-                                    color = AlertDueRed,
-                                    maxLines = 1,
-                                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                                )
+
+                        if (hasDedicatedCashActions) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                if (onAdjustCash != null) {
+                                    Button(
+                                        onClick = onAdjustCash,
+                                        shape = RoundedCornerShape(10.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFF0B532E),
+                                            contentColor = Color.White
+                                        ),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(1.1f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("btn_adjust_cash_balance")
+                                    ) {
+                                        Text(
+                                            text = if (isTamil) "திருத்தம்" else "Adjust Cash",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                                if (onOpenCashHistory != null) {
+                                    OutlinedButton(
+                                        onClick = onOpenCashHistory,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, Color(0xFFCBD5E1)),
+                                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                                        modifier = Modifier
+                                            .weight(0.9f)
+                                            .defaultMinSize(minHeight = 48.dp)
+                                            .testTag("btn_cash_change_history")
+                                    ) {
+                                        Text(
+                                            text = if (isTamil) "வரலாறு" else "History",
+                                            fontSize = 12.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = Color(0xFF334155),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
                             }
+                        } else {
+                            balanceDisplayControls()
+                        }
+
+                        if (balanceBreakdown != null) {
+                            com.example.ui.components.ViewBalanceDetailsCard(
+                                breakdown = balanceBreakdown,
+                                currency = settings.currency,
+                                isTamil = isTamil,
+                                onOpenCollections = onOpenCollectionsReport,
+                                onOpenExpenses = onOpenExpensesReport,
+                                onOpenWithdrawals = onOpenWithdrawalsReport,
+                                onOpenCashHistory = if (canManageCash) onOpenCashHistory else null
+                            )
                         }
                     }
                 }
@@ -854,7 +1072,8 @@ fun HomeScreen(
                 jobToDelete = job
                 selectedJob = null
             },
-            onEditJob = onEditJob
+            onEditJob = onEditJob,
+            onReprintJob = onReprintJob
         )
     }
 
@@ -1014,25 +1233,17 @@ fun JobEntryItemCard(
                 RoleUtils.getCreatedByName(job, workspaceMembers, partners, isTamil)
             )
 
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(IntrinsicSize.Min)
+                .drawBehind {
+                    drawRect(
+                        color = accentColor,
+                        size = Size(5.dp.toPx(), size.height)
+                    )
+                }
+                .padding(start = 17.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
         ) {
-            // Left vertical accent indicator bar
-            Box(
-                modifier = Modifier
-                    .width(5.dp)
-                    .fillMaxHeight()
-                    .background(accentColor)
-            )
-
-            // Card content
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(start = 12.dp, end = 16.dp, top = 12.dp, bottom = 12.dp)
-            ) {
                 // 1. Customer Identity Row: Initials Avatar + Customer Name + Amount Badge + Chevron
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -1273,7 +1484,6 @@ fun JobEntryItemCard(
                         color = Color(0xFF64748B)
                     )
                 }
-            }
         }
     }
 }
@@ -1293,7 +1503,8 @@ fun CustomerSummaryPopup(
     onSharePdf: () -> Unit,
     onDownloadPdf: () -> Unit,
     onDeleteRequest: () -> Unit,
-    onEditJob: ((JobEntryEntity) -> Unit)? = null
+    onEditJob: ((JobEntryEntity) -> Unit)? = null,
+    onReprintJob: ((JobEntryEntity) -> Unit)? = null
 ) {
     val responsive = com.example.ui.theme.rememberResponsiveDimensions()
     val isTamil = settings.language.equals("TA", ignoreCase = true)
@@ -1771,7 +1982,9 @@ fun CustomerSummaryPopup(
                                                 } else {
                                                     val raw = exp.paidByPartner.ifBlank { exp.operatorName.ifBlank { exp.addedByPartner } }
                                                     if (raw.equals(settings.businessName, ignoreCase = true)) {
-                                                        settings.ownerName.ifBlank { if (isTamil) "உரிமையாளர்" else "Owner" }
+                                                        settings.ownerName.ifBlank {
+                                                            com.example.ui.util.resolveWorkspaceDisplayRole("Owner", settings.workspaceId, workspaceMembers, isTamil)
+                                                        }
                                                     } else {
                                                         raw
                                                     }
@@ -1985,6 +2198,37 @@ fun CustomerSummaryPopup(
                                     maxLines = 1
                                 )
                             }
+                        }
+                    }
+
+                    if (onReprintJob != null) {
+                        OutlinedButton(
+                            onClick = {
+                                onDismiss()
+                                onReprintJob(job)
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, DeepSageGreen.copy(alpha = 0.65f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(38.dp)
+                                .testTag("btn_modal_reprint_thermal"),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Print,
+                                contentDescription = null,
+                                tint = DeepSageGreen,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isTamil) "ரசீது மறுஅச்சு (தெர்மல் பிரிண்டர்)" else "Print / Reprint Thermal Receipt",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = DeepSageGreen,
+                                maxLines = 1
+                            )
                         }
                     }
 

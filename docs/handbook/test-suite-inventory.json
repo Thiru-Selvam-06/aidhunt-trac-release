@@ -13,9 +13,51 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/AtomicCashOperationEmulatorTest.kt",
+      "class": "com.example.AtomicCashOperationEmulatorTest",
+      "partition": "outbox",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/AuthConfigurationErrorMappingTest.kt",
+      "class": "com.example.AuthConfigurationErrorMappingTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/AuthSessionRecoveryTest.kt",
       "class": "com.example.AuthSessionRecoveryTest",
       "partition": "outbox",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/BalanceDisplayPolicyTest.kt",
+      "class": "com.example.BalanceDisplayPolicyTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/BalanceSheetProjectionUiTest.kt",
+      "class": "com.example.BalanceSheetProjectionUiTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/BasicCustomerDirectoryTest.kt",
+      "class": "com.example.BasicCustomerDirectoryTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/BasicCustomerOperationPolicyTest.kt",
+      "class": "com.example.BasicCustomerOperationPolicyTest",
+      "partition": "outbox",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/BasicCustomerRoomTest.kt",
+      "class": "com.example.BasicCustomerRoomTest",
+      "partition": "database",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
@@ -43,8 +85,20 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/BusinessOverviewRedesignTest.kt",
+      "class": "com.example.BusinessOverviewRedesignTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/BusinessPerformanceTest.kt",
       "class": "com.example.BusinessPerformanceTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/CashBalanceAdjustmentTest.kt",
+      "class": "com.example.CashBalanceAdjustmentTest",
       "partition": "unit",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
@@ -133,6 +187,12 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/DurablePartnerLabelUiTest.kt",
+      "class": "com.example.DurablePartnerLabelUiTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/EntryAcknowledgementDependenciesTest.kt",
       "class": "com.example.EntryAcknowledgementDependenciesTest",
       "partition": "outbox",
@@ -175,8 +235,44 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/ExpenseAnalyticsTest.kt",
+      "class": "com.example.ExpenseAnalyticsTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ExpenseCategoryRoomTest.kt",
+      "class": "com.example.ExpenseCategoryRoomTest",
+      "partition": "database",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ExpenseCategoryTest.kt",
+      "class": "com.example.ExpenseCategoryTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ExpenseEditorUiTest.kt",
+      "class": "com.example.ExpenseEditorUiTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/ExpenseIdentityDetailsTest.kt",
       "class": "com.example.ExpenseIdentityDetailsTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ExpenseRedesignUiTest.kt",
+      "class": "com.example.ExpenseRedesignUiTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ExpenseReportRedesignTest.kt",
+      "class": "com.example.ExpenseReportRedesignTest",
       "partition": "compose",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
@@ -190,6 +286,12 @@
       "source": "app/src/test/java/com/example/ExtensionDetailsNavigationTest.kt",
       "class": "com.example.ExtensionDetailsNavigationTest",
       "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/FinalReleaseCandidateRegressionTest.kt",
+      "class": "com.example.FinalReleaseCandidateRegressionTest",
+      "partition": "unit",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
@@ -211,6 +313,12 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/FinancialReconciliationTest.kt",
+      "class": "com.example.FinancialReconciliationTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/FirebaseLedgerDeletionTest.kt",
       "class": "com.example.FirebaseLedgerDeletionTest",
       "partition": "outbox",
@@ -223,8 +331,20 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/FirestoreQueuedJsonTest.kt",
+      "class": "com.example.FirestoreQueuedJsonTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/GreetingScreenshotTest.kt",
       "class": "com.example.GreetingScreenshotTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/HomeDashboardRedesignTest.kt",
+      "class": "com.example.HomeDashboardRedesignTest",
       "partition": "compose",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
@@ -259,15 +379,15 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
-      "source": "app/src/test/java/com/example/LocalizationDataPreservationTest.kt",
-      "class": "com.example.LocalizationDataPreservationTest",
-      "partition": "unit",
-      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
-    },
-    {
       "source": "app/src/test/java/com/example/LocalLedgerReferenceTest.kt",
       "class": "com.example.LocalLedgerReferenceTest",
       "partition": "database",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/LocalizationDataPreservationTest.kt",
+      "class": "com.example.LocalizationDataPreservationTest",
+      "partition": "unit",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
@@ -307,6 +427,54 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/OwnerActivityNativeNotificationTest.kt",
+      "class": "com.example.OwnerActivityNativeNotificationTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/OwnerActivityPushTest.kt",
+      "class": "com.example.OwnerActivityPushTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/OwnerVisitActivityTest.kt",
+      "class": "com.example.OwnerVisitActivityTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/OwnerVisitCloudEmulatorTest.kt",
+      "class": "com.example.OwnerVisitCloudEmulatorTest",
+      "partition": "outbox",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/OwnerVisitComposeTest.kt",
+      "class": "com.example.OwnerVisitComposeTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/OwnerVisitRoomTest.kt",
+      "class": "com.example.OwnerVisitRoomTest",
+      "partition": "database",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/PaiseConsistencyTest.kt",
+      "class": "com.example.PaiseConsistencyTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/PartnerBorrowingCalculatorTest.kt",
+      "class": "com.example.PartnerBorrowingCalculatorTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/PartnerEarningsChartTest.kt",
       "class": "com.example.PartnerEarningsChartTest",
       "partition": "unit",
@@ -343,9 +511,45 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/Phase53ActivationTest.kt",
+      "class": "com.example.Phase53ActivationTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/Phase53DeletionEmulatorTest.kt",
+      "class": "com.example.Phase53DeletionEmulatorTest",
+      "partition": "outbox",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/Phase53DeletionPolicyTest.kt",
+      "class": "com.example.Phase53DeletionPolicyTest",
+      "partition": "outbox",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/PhaseTwoPolicyTest.kt",
+      "class": "com.example.PhaseTwoPolicyTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/PhaseTwoReportUiTest.kt",
+      "class": "com.example.PhaseTwoReportUiTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/PhoneOnlySignupRoutingTest.kt",
       "class": "com.example.PhoneOnlySignupRoutingTest",
       "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ProductionDataProtectionVerificationTest.kt",
+      "class": "com.example.ProductionDataProtectionVerificationTest",
+      "partition": "database",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
@@ -367,6 +571,36 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/ReportingPhase2UiAndIntegrationTest.kt",
+      "class": "com.example.ReportingPhase2UiAndIntegrationTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ReportingPhase3PdfAcceptanceTest.kt",
+      "class": "com.example.ReportingPhase3PdfAcceptanceTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ReportingPhase4ExcelAcceptanceTest.kt",
+      "class": "com.example.ReportingPhase4ExcelAcceptanceTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ReportingProjectionEnginePhase1Test.kt",
+      "class": "com.example.ReportingProjectionEnginePhase1Test",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ResponsiveLayoutUiTest.kt",
+      "class": "com.example.ResponsiveLayoutUiTest",
+      "partition": "compose",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/RetainedOperationWarningTest.kt",
       "class": "com.example.RetainedOperationWarningTest",
       "partition": "outbox",
@@ -385,6 +619,12 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
+      "source": "app/src/test/java/com/example/SafeAndroidTextToolbarTest.kt",
+      "class": "com.example.SafeAndroidTextToolbarTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
       "source": "app/src/test/java/com/example/ScreenshotFollowupRegressionTest.kt",
       "class": "com.example.ScreenshotFollowupRegressionTest",
       "partition": "unit",
@@ -394,6 +634,42 @@
       "source": "app/src/test/java/com/example/ServerActionTimeBarrierTest.kt",
       "class": "com.example.ServerActionTimeBarrierTest",
       "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/Stage3AtomicOperationEmulatorTest.kt",
+      "class": "com.example.Stage3AtomicOperationEmulatorTest",
+      "partition": "outbox",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/Stage3RoomDatabaseTest.kt",
+      "class": "com.example.Stage3RoomDatabaseTest",
+      "partition": "database",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/Stage4NotificationOperationEmulatorTest.kt",
+      "class": "com.example.Stage4NotificationOperationEmulatorTest",
+      "partition": "outbox",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/Stage4NotificationRoomTest.kt",
+      "class": "com.example.Stage4NotificationRoomTest",
+      "partition": "database",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/Stage4NotificationUnitTest.kt",
+      "class": "com.example.Stage4NotificationUnitTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/Stage4UiRegressionTest.kt",
+      "class": "com.example.Stage4UiRegressionTest",
+      "partition": "compose",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
@@ -433,8 +709,8 @@
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
     {
-      "source": "app/src/test/java/com/example/ui/screens/report/DriverEarningsConsistencyTest.kt",
-      "class": "com.example.ui.screens.report.DriverEarningsConsistencyTest",
+      "source": "app/src/test/java/com/example/UnusedCustomerPolicyTest.kt",
+      "class": "com.example.UnusedCustomerPolicyTest",
       "partition": "unit",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     },
@@ -527,6 +803,24 @@
       "class": "com.example.WorkspaceSelectionPolicyTest",
       "partition": "unit",
       "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/WorkspaceSyncCapabilitiesTest.kt",
+      "class": "com.example.WorkspaceSyncCapabilitiesTest",
+      "partition": "outbox",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ui/WorkspaceBannerStorageTest.kt",
+      "class": "com.example.ui.WorkspaceBannerStorageTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
+    },
+    {
+      "source": "app/src/test/java/com/example/ui/screens/report/DriverEarningsConsistencyTest.kt",
+      "class": "com.example.ui.screens.report.DriverEarningsConsistencyTest",
+      "partition": "unit",
+      "assertionStatus": "SOURCE INVENTORY ONLY; consult executed JUnit"
     }
   ],
   "instrumentation": {
@@ -537,7 +831,10 @@
       "com.example.DatabaseWorkspaceDeviceTest",
       "com.example.CollectionFormDeviceTest",
       "com.example.ExampleInstrumentedTest",
-      "com.example.TamilLocalizationDeviceTest"
+      "com.example.TamilLocalizationDeviceTest",
+      "com.example.BalanceDisplayDeviceTest",
+      "com.example.CashBalanceDeviceTest",
+      "com.example.CashBalanceCloudDeviceTest"
     ],
     "blocked": {
       "com.example.PhoneRegistrationDeviceTest": "Requires a fresh phone-auth emulator session; representative journeys use email fixtures and do not prove phone OTP.",
@@ -555,10 +852,19 @@
     "functions/entry-deletion-policy.test.js",
     "functions/invitation-policy.test.js",
     "functions/migration/legacy-timestamps.test.js",
+    "functions/owner-activity.test.js",
     "functions/security.integration.test.js",
     "security-tests/architecture.test.cjs",
+    "security-tests/atomic-cash-control.test.cjs",
+    "security-tests/balance-display.test.cjs",
+    "security-tests/cash-balance-adjustment.test.cjs",
     "security-tests/customer-editing.test.cjs",
+    "security-tests/expense-categories.test.cjs",
     "security-tests/listener-queries.test.cjs",
+    "security-tests/loans-borrowing-settlements.test.cjs",
+    "security-tests/notifications-audit.test.cjs",
+    "security-tests/operator-customer-profiles.test.cjs",
+    "security-tests/phase53-partner-deletion.test.cjs",
     "security-tests/phone-onboarding.test.cjs",
     "security-tests/purge-protocol.test.cjs",
     "security-tests/security-recovery.test.cjs",

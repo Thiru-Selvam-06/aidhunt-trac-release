@@ -25,7 +25,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.launch
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.example.data.firebase.OwnerActivityDestination
 import com.example.data.firebase.OwnerActivityItem
 import com.example.data.firebase.OwnerActivityPush
@@ -71,11 +75,13 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         setContent {
             MyApplicationTheme {
-                MainAppContent(viewModel = viewModel, openOwnerActivity = openOwnerActivity,
-                    ownerActivityResume = ownerActivityResume,
-                    onOwnerActivityOpened = { openOwnerActivity = null }, onShowToast = { msg ->
-                    Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
-                })
+                com.example.ui.util.ProvideSafeTextToolbar {
+                    MainAppContent(viewModel = viewModel, openOwnerActivity = openOwnerActivity,
+                        ownerActivityResume = ownerActivityResume,
+                        onOwnerActivityOpened = { openOwnerActivity = null }, onShowToast = { msg ->
+                        Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
+                    })
+                }
             }
         }
     }
@@ -152,16 +158,46 @@ internal fun MainAppContent(
     val authenticatedUserName by viewModel.authenticatedUserName.collectAsState()
     val authenticatedUserRole by viewModel.authenticatedUserRole.collectAsState()
     val currentUserRole by viewModel.currentUserRole.collectAsState()
+    val isOriginalWorkspaceCreator by viewModel.isOriginalWorkspaceCreator.collectAsState()
     val calculatedAvailableAmount by viewModel.calculatedAvailableAmount.collectAsState()
     val displayStateRaw by viewModel.cashBalanceAdjustments.collectAsState()
     val displayState = displayStateRaw.takeIf { it.workspaceId == activeWorkspaceId && com.example.data.firebase.BalanceDisplayPolicy.canEdit(currentUserRole) }
         ?: com.example.data.firebase.CashBalanceState()
     val displayActor = viewModel.currentUid.orEmpty()
-    var showBalanceDisplayEditor by remember(activeWorkspaceId, displayActor) { mutableStateOf(false) }
+    var showAdjustCashDialog by remember(activeWorkspaceId, displayActor) { mutableStateOf(false) }
+    var showCashHistoryDialog by remember(activeWorkspaceId, displayActor) { mutableStateOf(false) }
+    var adjustCashInitialTargetPaise by remember(activeWorkspaceId, displayActor) { mutableStateOf<Long?>(null) }
     val mayEditBalanceDisplay = com.example.data.firebase.BalanceDisplayPolicy.canEdit(currentUserRole)
     val displayControls: @Composable () -> Unit = {
-        if (mayEditBalanceDisplay) androidx.compose.material3.TextButton(onClick = { showBalanceDisplayEditor = true }) {
-            androidx.compose.material3.Text(if (settings.language.equals("TA", true)) "இருப்புத் திருத்தம் / வரலாறு" else "Adjust cash / history")
+        if (mayEditBalanceDisplay) {
+            androidx.compose.foundation.layout.Row(
+                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                androidx.compose.material3.TextButton(
+                    onClick = {
+                        adjustCashInitialTargetPaise = null
+                        showAdjustCashDialog = true
+                    },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("btn_adjust_cash_balance")
+                ) {
+                    androidx.compose.material3.Text(
+                        text = if (settings.language.equals("TA", true)) "திருத்தம்" else "Adjust Cash",
+                        fontSize = 12.sp
+                    )
+                }
+                androidx.compose.material3.TextButton(
+                    onClick = { showCashHistoryDialog = true },
+                    contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    modifier = Modifier.testTag("btn_cash_change_history")
+                ) {
+                    androidx.compose.material3.Text(
+                        text = if (settings.language.equals("TA", true)) "வரலாறு" else "History",
+                        fontSize = 12.sp
+                    )
+                }
+            }
         }
     }
     val profitShareAllocations by viewModel.profitShareAllocations.collectAsState()
@@ -177,20 +213,26 @@ internal fun MainAppContent(
     val notifications by viewModel.notifications.collectAsState()
     val ownerVisit by viewModel.ownerVisit.collectAsState()
     val unreadNotificationCount by viewModel.unreadNotificationCount.collectAsState()
-    var showNotificationsSheet by remember { mutableStateOf(false) }
+    var showNotificationsSheet by remember(activeWorkspaceId, isOriginalWorkspaceCreator) { mutableStateOf(false) }
     val pushContext = androidx.compose.ui.platform.LocalContext.current.applicationContext
     val pushUid = viewModel.currentUid.orEmpty()
-    var openedActivity by remember(pushUid, activeWorkspaceId, isCollaborationOwner) {
+    var openedActivity by remember(pushUid, activeWorkspaceId, isOriginalWorkspaceCreator) {
         mutableStateOf<OwnerActivityItem?>(null)
+    }
+    androidx.compose.runtime.LaunchedEffect(isOriginalWorkspaceCreator, activeWorkspaceId, pushUid) {
+        if (!isOriginalWorkspaceCreator || pushUid.isBlank() || activeWorkspaceId.isNullOrBlank()) {
+            showNotificationsSheet = false
+            openedActivity = null
+        }
     }
     var permissionResult by remember { mutableStateOf(false) }
     val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
     ) { permissionResult = it }
-    androidx.compose.runtime.LaunchedEffect(activeWorkspaceId, isCollaborationOwner, pushUid, settings.language,
+    androidx.compose.runtime.LaunchedEffect(activeWorkspaceId, isOriginalWorkspaceCreator, pushUid, settings.language,
         isOnline, ownerActivityResume, permissionResult) {
         val workspace = activeWorkspaceId ?: return@LaunchedEffect
-        if (isOnline && isCollaborationOwner && pushUid.isNotBlank()) {
+        if (isOnline && isOriginalWorkspaceCreator && pushUid.isNotBlank()) {
             if (OwnerActivityPush.shouldRequestPermission(pushContext, pushUid)) {
                 OwnerActivityPush.markPermissionAsked(pushContext, pushUid)
                 notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -199,6 +241,13 @@ internal fun MainAppContent(
         }
     }
     val coroutineScope = rememberCoroutineScope()
+    var activeThermalModal by remember(activeWorkspaceId, viewModel.currentUid) {
+        mutableStateOf<com.example.ui.screens.printer.ActiveThermalModal?>(null)
+    }
+    val openPrinterSettings: () -> Unit = {
+        viewModel.setBottomTab(BottomTab.ACCOUNT)
+        viewModel.setAccountSubPage(AccountSubPage.PRINTER_SETTINGS)
+    }
 
     // Handle Hardware Back Button
     BackHandler(enabled = currentTab == BottomTab.REPORT && currentReportSubPage != ReportSubPage.MENU) {
@@ -351,6 +400,20 @@ internal fun MainAppContent(
                     rightActionIcon = null
                     onRightActionClick = null
                 }
+                AccountSubPage.MY_ACCOUNT -> {
+                    topBarTitle = if (isTamil) "எனது கணக்கு" else "My Account"
+                    showBackButton = true
+                    onBackAction = { viewModel.setAccountSubPage(AccountSubPage.MAIN) }
+                    rightActionIcon = null
+                    onRightActionClick = null
+                }
+                AccountSubPage.PRINTER_SETTINGS -> {
+                    topBarTitle = if (isTamil) "பிரிண்டர் அமைப்புகள்" else "Printer Settings"
+                    showBackButton = true
+                    onBackAction = { viewModel.setAccountSubPage(AccountSubPage.MAIN) }
+                    rightActionIcon = null
+                    onRightActionClick = null
+                }
             }
         }
     }
@@ -358,9 +421,13 @@ internal fun MainAppContent(
     val isStartupAuthResolved by viewModel.isStartupAuthResolved.collectAsState()
     val workspaceInitState by viewModel.workspaceInitState.collectAsState()
     androidx.compose.runtime.LaunchedEffect(openOwnerActivity, pushUid, activeWorkspaceId, workspaceInitState,
-        isCollaborationOwner) {
+        isOriginalWorkspaceCreator) {
         val target = openOwnerActivity ?: return@LaunchedEffect
         if (pushUid.isBlank() || activeWorkspaceId.isNullOrBlank()) return@LaunchedEffect
+        if (!isOriginalWorkspaceCreator && target.workspaceId == activeWorkspaceId) {
+            onOwnerActivityOpened()
+            return@LaunchedEffect
+        }
         if (target.uid != pushUid || !OwnerActivityPush.wasRegistered(pushContext, target.workspaceId, pushUid)) {
             onOwnerActivityOpened()
             return@LaunchedEffect
@@ -384,26 +451,46 @@ internal fun MainAppContent(
                 onShowToast(it)
             })
         } else {
-            if (target.matches(pushUid, activeWorkspaceId, isCollaborationOwner)) openedActivity = item
+            if (target.matches(pushUid, activeWorkspaceId, isOriginalWorkspaceCreator)) openedActivity = item
             onOwnerActivityOpened()
         }
     }
-    openedActivity?.let { item ->
-        val tamil = settings.language.equals("TA", true)
-        androidx.compose.material3.AlertDialog(
-            onDismissRequest = { openedActivity = null },
-            title = { androidx.compose.material3.Text(if (tamil) "வணிகச் செயல்பாடு" else "Business activity") },
-            text = { androidx.compose.material3.Text(item.label(tamil).orEmpty()) },
-            confirmButton = {
-                androidx.compose.material3.TextButton(onClick = { openedActivity = null }) {
-                    androidx.compose.material3.Text(if (tamil) "மூடு" else "Close")
+    if (isOriginalWorkspaceCreator) {
+        openedActivity?.let { item ->
+            val tamil = settings.language.equals("TA", true)
+            androidx.compose.material3.AlertDialog(
+                onDismissRequest = { openedActivity = null },
+                title = { androidx.compose.material3.Text(if (tamil) "வணிகச் செயல்பாடு" else "Business activity") },
+                text = { androidx.compose.material3.Text(item.label(tamil).orEmpty()) },
+                confirmButton = {
+                    androidx.compose.material3.TextButton(onClick = { openedActivity = null }) {
+                        androidx.compose.material3.Text(if (tamil) "மூடு" else "Close")
+                    }
                 }
-            }
+            )
+        }
+    }
+    if (showAdjustCashDialog && mayEditBalanceDisplay && authState is com.example.data.firebase.AuthState.Authenticated) {
+        com.example.ui.components.AdjustCashBalanceDialog(
+            state = displayState,
+            calculatedBalance = calculatedAvailableAmount,
+            isTamil = isTamil,
+            online = isOnline,
+            onDismiss = {
+                showAdjustCashDialog = false
+                adjustCashInitialTargetPaise = null
+            },
+            onSave = viewModel::saveCashBalanceAdjustment,
+            initialTargetPaise = adjustCashInitialTargetPaise
         )
     }
-    if (showBalanceDisplayEditor && mayEditBalanceDisplay && authState is com.example.data.firebase.AuthState.Authenticated) {
-        com.example.ui.components.CashBalanceEditor(displayState, calculatedAvailableAmount, isTamil, isOnline, mayEditBalanceDisplay,
-            onDismiss = { showBalanceDisplayEditor = false }, onSave = viewModel::saveCashBalanceAdjustment)
+    if (showCashHistoryDialog && mayEditBalanceDisplay && authState is com.example.data.firebase.AuthState.Authenticated) {
+        com.example.ui.components.CashAdjustmentHistoryDialog(
+            state = displayState,
+            calculatedBalance = calculatedAvailableAmount,
+            isTamil = isTamil,
+            onDismiss = { showCashHistoryDialog = false }
+        )
     }
     var pendingGoogleProfile by remember { mutableStateOf<com.example.data.firebase.UserProfile?>(null) }
 
@@ -602,7 +689,9 @@ internal fun MainAppContent(
                 !currentUserRole.equals(com.example.data.auth.RoleUtils.ROLE_OPERATOR, ignoreCase = true)
             val needsInitialSetup = isExplicitOwner && settings.isLoggedIn && (settings.ownerName.isBlank() || settings.businessName.isBlank())
             if (needsInitialSetup) {
-                val currentUser = com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                val currentUser = runCatching {
+                    com.google.firebase.auth.FirebaseAuth.getInstance().currentUser
+                }.getOrNull()
                 val prefilledName = currentUser?.displayName ?: settings.ownerName.ifBlank { settings.activePartnerName }
                 FirstAccountSetupDialog(
                     settings = settings,
@@ -669,10 +758,15 @@ internal fun MainAppContent(
                             rightActionIcon = rightActionIcon,
                             onRightActionClick = onRightActionClick,
                             isDarkGreenStyle = true,
-                            showNotificationBell = currentUserRole == com.example.data.auth.RoleUtils.ROLE_OWNER ||
-                                currentUserRole == com.example.data.auth.RoleUtils.ROLE_PARTNER,
-                            notificationUnreadCount = unreadNotificationCount,
-                            onNotificationBellClick = { showNotificationsSheet = true }
+                            showNotificationBell = isOriginalWorkspaceCreator,
+                            notificationUnreadCount = if (isOriginalWorkspaceCreator) unreadNotificationCount else 0,
+                            onNotificationBellClick = {
+                                if (isOriginalWorkspaceCreator) showNotificationsSheet = true
+                            },
+                            onProfileClick = {
+                                viewModel.setBottomTab(BottomTab.ACCOUNT)
+                                viewModel.setAccountSubPage(AccountSubPage.MY_ACCOUNT)
+                            }
                         )
                     }
                 },
@@ -716,12 +810,77 @@ internal fun MainAppContent(
                         when (tab) {
                             BottomTab.HOME -> {
                                 val homeSummary = remember(jobs, customers) { com.example.ui.util.HomeRecordSummary.from(jobs, customers) }
+                                val homeCashProjection = remember(
+                                    activeWorkspaceId,
+                                    calculatedAvailableAmount,
+                                    displayState,
+                                    retainedHomeActions,
+                                    rejectedOperationCount
+                                ) {
+                                    com.example.ui.util.UnifiedCashProjection.project(
+                                        workspaceId = activeWorkspaceId.orEmpty(),
+                                        baseCalculatedCash = calculatedAvailableAmount,
+                                        cashState = displayState,
+                                        hasPendingLocalOperations = retainedHomeActions.any { it.state.equals("PENDING", ignoreCase = true) },
+                                        hasRejectedOperations = rejectedOperationCount > 0 || retainedHomeActions.any { it.state.equals("REJECTED", ignoreCase = true) }
+                                    )
+                                }
+                                val homeBalanceBreakdown = remember(
+                                    activeWorkspaceId,
+                                    jobs,
+                                    payments,
+                                    expenses,
+                                    withdrawals,
+                                    homeCashProjection,
+                                    externalLoans,
+                                    externalLoanRepayments,
+                                    settlementRepayments
+                                ) {
+                                    com.example.ui.util.UnifiedCashProjection.buildAvailableBalanceBreakdown(
+                                        workspaceId = activeWorkspaceId.orEmpty(),
+                                        jobs = jobs,
+                                        payments = payments,
+                                        expenses = expenses,
+                                        withdrawals = withdrawals,
+                                        cashProjection = homeCashProjection,
+                                        externalLoans = externalLoans,
+                                        externalLoanRepayments = externalLoanRepayments,
+                                        settlementRepayments = settlementRepayments
+                                    )
+                                }
                                 HomeScreen(
                                     settings = settings,
                                     totalRecorded = homeSummary.recorded,
                                     totalCustomerDue = homeSummary.due,
                                     totalExpenses = totalExpenses,
                                     availableBalance = availableAmount,
+                                    calculatedBalance = calculatedAvailableAmount,
+                                    cashProjection = homeCashProjection,
+                                    canManageCash = mayEditBalanceDisplay,
+                                    onAdjustCash = {
+                                        adjustCashInitialTargetPaise = null
+                                        showAdjustCashDialog = true
+                                    },
+                                    onOpenCashHistory = { showCashHistoryDialog = true },
+                                    balanceBreakdown = homeBalanceBreakdown,
+                                    onOpenCollectionsReport = if (viewModel.canAccessPage(com.example.data.auth.AuthorizationManager.PAGE_COLLECTION_HISTORY)) {
+                                        {
+                                            viewModel.setBottomTab(BottomTab.REPORT)
+                                            viewModel.setReportSubPage(ReportSubPage.COLLECTION_HISTORY)
+                                        }
+                                    } else null,
+                                    onOpenExpensesReport = if (viewModel.canAccessPage(com.example.data.auth.AuthorizationManager.PAGE_EXPENSES)) {
+                                        {
+                                            viewModel.setBottomTab(BottomTab.REPORT)
+                                            viewModel.setReportSubPage(ReportSubPage.EXPENSES)
+                                        }
+                                    } else null,
+                                    onOpenWithdrawalsReport = if (viewModel.canAccessPage(com.example.data.auth.AuthorizationManager.PAGE_WITHDRAWAL)) {
+                                        {
+                                            viewModel.setBottomTab(BottomTab.REPORT)
+                                            viewModel.setReportSubPage(ReportSubPage.WITHDRAWAL)
+                                        }
+                                    } else null,
                                     cashBalanceVerifying = displayState.enabled && !displayState.loaded,
                                     balanceDisplayControls = displayControls,
                                     recentJobs = todayJobs.take(20),
@@ -772,6 +931,9 @@ internal fun MainAppContent(
                                         } else {
                                             onShowToast(if (isTamil) "பதிவை நீக்க அனுமதி இல்லை" else "You do not have permission to delete this entry")
                                         }
+                                    },
+                                    onReprintJob = { job ->
+                                        activeThermalModal = com.example.ui.screens.printer.ActiveThermalModal.ReprintWorkBill(job)
                                     }
                                 )
                             }
@@ -1122,7 +1284,64 @@ internal fun MainAppContent(
                                         }
                                     },
                                     initialScope = balanceSheetScope,
-                                    onUpdateFinancialScope = { viewModel.updateBalanceSheetScope(it) }
+                                    onUpdateFinancialScope = { viewModel.updateBalanceSheetScope(it) },
+                                    printerManager = viewModel.printerManager,
+                                    onOpenPrinterSettings = openPrinterSettings,
+                                    onRecordPaymentWithPrintOption = { customer, amount, dateMillis, method, note, collectorUid, collectorName, collectorRole, printAfterSave ->
+                                        if (!viewModel.canCollectPayment()) {
+                                            onShowToast(if (isTamil) "கட்டணம் வசூலிக்க அனுமதி இல்லை" else "Payment collection is restricted")
+                                        } else {
+                                            val previousDue = com.example.ui.util.FinancialCalculationEngine.roundNonNegativeMoney(customer.balanceDue)
+                                            val remainingDue = com.example.ui.util.FinancialCalculationEngine.roundNonNegativeMoney((previousDue - amount).coerceAtLeast(0.0))
+                                            viewModel.recordCustomerPayment(
+                                                customer = customer,
+                                                amount = amount,
+                                                dateTimestamp = dateMillis,
+                                                paymentMethod = method,
+                                                note = note,
+                                                collectedByUid = collectorUid,
+                                                collectedByName = collectorName,
+                                                collectedByRole = collectorRole,
+                                                onSuccess = {
+                                                    onShowToast(if (isTamil) "வசூல் சாதனத்தில் சேமிக்கப்பட்டது; மேக ஒத்திசைவு நிலுவையில் உள்ளது" else "Collection saved on this device; cloud confirmation pending")
+                                                },
+                                                onSavedPayment = if (printAfterSave) { savedPayment ->
+                                                    activeThermalModal = com.example.ui.screens.printer.ActiveThermalModal.PostSaveCollection(
+                                                        savedPayment = savedPayment,
+                                                        customer = customer,
+                                                        previousDue = previousDue,
+                                                        remainingDue = remainingDue,
+                                                        autoPrintRequested = true
+                                                    )
+                                                } else null
+                                            )
+                                        }
+                                    },
+                                    onPrintCustomerDues = { customer, customerJobs ->
+                                        activeThermalModal = com.example.ui.screens.printer.ActiveThermalModal.CustomerDuesSlip(
+                                            customer = customer,
+                                            customerJobs = customerJobs
+                                        )
+                                    },
+                                    onPrintCustomerStatement = { customer, customerJobs, customerPayments ->
+                                        activeThermalModal = com.example.ui.screens.printer.ActiveThermalModal.CustomerStatement(
+                                            customer = customer,
+                                            customerJobs = customerJobs,
+                                            customerPayments = customerPayments
+                                        )
+                                    },
+                                    onReprintJob = { job ->
+                                        activeThermalModal = com.example.ui.screens.printer.ActiveThermalModal.ReprintWorkBill(job)
+                                    },
+                                    onReprintCollection = { payment ->
+                                        val matchedCust = customers.firstOrNull { it.workspaceId == payment.workspaceId && it.id == payment.customerId }
+                                        activeThermalModal = com.example.ui.screens.printer.ActiveThermalModal.ReprintCollection(
+                                            payment = payment,
+                                            customerPhone = matchedCust?.phone.orEmpty(),
+                                            customerLocation = matchedCust?.location.orEmpty(),
+                                            currentCustomerDue = matchedCust?.balanceDue
+                                        )
+                                    }
                                 )
                             }
 
@@ -1223,6 +1442,34 @@ internal fun MainAppContent(
                                     },
                                     onResolvePersonalRate = { personUid ->
                                         viewModel.getPersonalHourlyRate(personUid)
+                                    },
+                                    printerManager = viewModel.printerManager,
+                                    onOpenPrinterSettings = openPrinterSettings,
+                                    onSaveJobWithPrintOption = { job, linkedExpense, linkedExpenses, printAfterSave ->
+                                        android.util.Log.d("TRAC_ENTRY", "SAVE_START entryId=${job.id} customer=${job.customerName} printAfterSave=$printAfterSave")
+                                        viewModel.saveJobEntry(
+                                            job = job,
+                                            linkedExpense = linkedExpense,
+                                            linkedExpenses = linkedExpenses,
+                                            createNewCustomer = draft.createNewCustomer,
+                                            expectedEditBase = draft.originalJob,
+                                            onSuccess = {
+                                                android.util.Log.d("TRAC_ENTRY", "SAVE_SUCCESS entryId=${job.id} -> NAVIGATE_HOME")
+                                                onShowToast(if (isTamil) "வேலைப் பதிவு வெற்றிகரமாகச் சேமிக்கப்பட்டது!" else "Job Entry saved successfully!")
+                                                viewModel.setBottomTab(BottomTab.HOME)
+                                            },
+                                            onError = { errMsg ->
+                                                android.util.Log.e("TRAC_ENTRY", "SAVE_ERROR entryId=${job.id} err=$errMsg")
+                                                onShowToast(if (isTamil) "சேமிப்பதில் பிழை: $errMsg" else "Failed to save: $errMsg")
+                                            },
+                                            onSavedJob = if (printAfterSave) { savedJob ->
+                                                activeThermalModal = com.example.ui.screens.printer.ActiveThermalModal.PostSaveWorkBill(
+                                                    savedJob = savedJob,
+                                                    autoPrintRequested = true,
+                                                    isOldEntry = savedJob.isHistorical
+                                                )
+                                            } else null
+                                        )
                                     }
                                 )
                             }
@@ -1389,6 +1636,30 @@ internal fun MainAppContent(
                                                 onShowToast(err)
                                             }
                                         )
+                                    },
+                                    printerManager = viewModel.printerManager,
+                                    currentUid = actorUid,
+                                    jobs = jobs,
+                                    payments = payments,
+                                    expenses = expenses,
+                                    withdrawals = withdrawals,
+                                    cashBalanceState = displayState,
+                                    baseCalculatedCash = calculatedAvailableAmount,
+                                    onOpenWithdrawalsTakeAmount = {
+                                        viewModel.setBottomTab(BottomTab.REPORT)
+                                        viewModel.setReportSubPage(ReportSubPage.WITHDRAWAL)
+                                    },
+                                    onExportMyAccountPdf = { snap ->
+                                        com.example.pdf.PdfGeneratorHelper.generateMyAccountStatementPdf(context, settings, snap)
+                                    },
+                                    onExportMyAccountExcel = { snap ->
+                                        com.example.excel.ExcelGeneratorHelper.generateMyAccountStatementExcel(context, settings, snap)
+                                    },
+                                    onExportMyActivityPdf = { snap ->
+                                        com.example.pdf.PdfGeneratorHelper.generateMyActivityReportPdf(context, settings, snap)
+                                    },
+                                    onExportMyActivityExcel = { snap ->
+                                        com.example.excel.ExcelGeneratorHelper.generateMyActivityReportExcel(context, settings, snap)
                                     }
                                 )
                             }
@@ -1396,11 +1667,11 @@ internal fun MainAppContent(
                     }
                 }
             }
-            if (showNotificationsSheet) {
+            if (showNotificationsSheet && isOriginalWorkspaceCreator) {
                 com.example.ui.components.NotificationPanelSheet(
                     notifications = notifications.filter { it.workspaceId == activeWorkspaceId },
                     visit = ownerVisit?.takeIf { it.key.workspaceId == activeWorkspaceId && it.key.ownerUid == viewModel.currentUid },
-                    isOwner = isCollaborationOwner,
+                    isOwner = isOriginalWorkspaceCreator,
                     isTamil = isTamil,
                     currency = settings.currency,
                     onMarkRead = { notifId -> viewModel.markNotificationRead(notifId) },
@@ -1408,6 +1679,14 @@ internal fun MainAppContent(
                     onDismiss = { showNotificationsSheet = false }
                 )
             }
+            com.example.ui.screens.printer.ThermalReceiptModalHost(
+                activeModal = activeThermalModal,
+                settings = settings,
+                printerManager = viewModel.printerManager,
+                printJobCoordinator = viewModel.printJobCoordinator,
+                onDismiss = { activeThermalModal = null },
+                onOpenPrinterSettings = openPrinterSettings
+            )
         }
     }
 }

@@ -86,12 +86,14 @@ enum class ReportSubPage {
 
 enum class AccountSubPage {
     MAIN,
+    MY_ACCOUNT,
     MANAGE_TRACTORS,
     MANAGE_PARTNERS,
     SETTINGS,
     EDIT_PROFILE,
     SQLITE_SYNC_STATUS,
-    DELETED_USERS
+    DELETED_USERS,
+    PRINTER_SETTINGS
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -101,6 +103,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val workspaceRepository = WorkspaceRepository.getInstance(application, database)
     private val networkMonitor = NetworkMonitor(application)
     val isOnline: StateFlow<Boolean> = networkMonitor.isOnline
+    val printerManager: com.example.printing.BluetoothPrinterManager =
+        com.example.printing.BluetoothPrinterManager(application)
+    val printJobCoordinator: com.example.printing.PrintJobCoordinator =
+        com.example.printing.PrintJobCoordinator(application, printerManager)
 
     // Workspace & Authentication State
     val currentWorkspace: StateFlow<Workspace?> = workspaceRepository.currentWorkspace
@@ -664,15 +670,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         else workspaceRepository.getSettlementRepaymentsFlow(target)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    @OptIn(ExperimentalCoroutinesApi::class)
-    val notifications: StateFlow<List<AppNotificationEntity>> = combine(activeWorkspaceId, currentUserRole, authState) { wsId, role, auth ->
-        Triple(wsId, role, auth)
-    }.flatMapLatest { (target, role, auth) ->
+    val isOriginalWorkspaceCreator: StateFlow<Boolean> = combine(
+        authState,
+        activeWorkspaceId,
+        currentWorkspace,
+        currentUserRole
+    ) { auth, wsId, workspace, role ->
         val uid = (auth as? AuthState.Authenticated)?.profile?.uid.orEmpty()
-        if (target.isNullOrBlank() || uid.isBlank() || role !in setOf(com.example.data.auth.RoleUtils.ROLE_OWNER, com.example.data.auth.RoleUtils.ROLE_PARTNER)) {
+        val cleanWs = wsId.orEmpty()
+        com.example.data.firebase.OwnerActivityPolicy.isOriginalWorkspaceCreator(
+            uid = uid,
+            activeWorkspaceId = cleanWs,
+            workspace = workspace,
+            currentUserRole = role,
+            verifiedOriginalOwnerFallback = uid.isNotBlank() &&
+                cleanWs.isNotBlank() &&
+                workspaceRepository.isCurrentOriginalOwner(com.example.data.sync.OwnerVisitKey(cleanWs, uid))
+        )
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val notifications: StateFlow<List<AppNotificationEntity>> = combine(
+        activeWorkspaceId,
+        isOriginalWorkspaceCreator,
+        authState
+    ) { wsId, isCreator, auth ->
+        Triple(wsId, isCreator, auth)
+    }.flatMapLatest { (target, isCreator, auth) ->
+        val uid = (auth as? AuthState.Authenticated)?.profile?.uid.orEmpty()
+        if (target.isNullOrBlank() || uid.isBlank() || !isCreator) {
             flowOf(emptyList())
         } else {
-            workspaceRepository.getVisibleNotificationsFlow(target, uid, role == com.example.data.auth.RoleUtils.ROLE_OWNER)
+            workspaceRepository.getVisibleNotificationsFlow(target, uid, true)
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -773,6 +802,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         observeOwnerVisits()
+        viewModelScope.launch {
+            activeWorkspaceId.collect { wsId ->
+                printerManager.bindWorkspace(wsId)
+                printJobCoordinator.bindWorkspace(wsId)
+            }
+        }
     }
     val unreadNotificationCount: StateFlow<Int> = notifications
         .map { list -> list.count { !it.isRead } }
@@ -815,9 +850,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val availableAmount: StateFlow<Double> = combine(calculatedAvailableAmount, cashBalanceAdjustments, activeWorkspaceId) { cash, correction, ws ->
-        if (correction.workspaceId == ws && correction.enabled && !correction.loaded) 0.0 else
-        com.example.ui.util.FinancialCalculationEngine.roundMoney(cash +
-            if (correction.workspaceId == ws && correction.loaded) correction.totalAdjustmentPaise / 100.0 else 0.0)
+        if (ws.isNullOrBlank()) {
+            0.0
+        } else if (correction.workspaceId == ws && correction.enabled && !correction.loaded) {
+            0.0
+        } else {
+            com.example.ui.util.UnifiedCashProjection.project(
+                workspaceId = ws,
+                baseCalculatedCash = cash,
+                cashState = if (correction.workspaceId == ws) correction else com.example.data.firebase.CashBalanceState()
+            ).authoritativeAvailableCash
+        }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), 0.0)
 
     val borrowingOverview: StateFlow<com.example.ui.util.WorkspaceBorrowingOverview> = combine(
@@ -1153,7 +1196,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         createNewCustomer: Boolean = false,
         expectedEditBase: JobEntryEntity? = null,
         onSuccess: () -> Unit = {},
-        onError: (String) -> Unit = {}
+        onError: (String) -> Unit = {},
+        onSavedJob: ((JobEntryEntity) -> Unit)? = null
     ) {
         if (_isSavingJob.value) return
         if (com.example.data.auth.AuthorizationManager.isAccountBlocked()) {
@@ -1182,10 +1226,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isSavingJob.value = true
         viewModelScope.launch {
             try {
-                workspaceRepository.saveJobEntry(job, linkedExpense, linkedExpenses, createNewCustomer, expectedEditBase)
+                val savedId = workspaceRepository.saveJobEntry(job, linkedExpense, linkedExpenses, createNewCustomer, expectedEditBase)
+                val wsId = activeWorkspaceId.value.orEmpty().ifBlank { job.workspaceId }
+                val persistedJob = if (onSavedJob != null) {
+                    runCatching {
+                        database.jobEntryDao().getJobById(wsId, savedId)
+                    }.getOrNull() ?: job.copy(id = savedId, workspaceId = wsId, isSynced = false)
+                } else null
                 clearNewEntryDraft()
                 _syncMessage.value = "Saved on this device; cloud sync pending"
                 _isSavingJob.value = false
+                if (persistedJob != null) {
+                    onSavedJob?.invoke(persistedJob)
+                }
                 onSuccess()
             } catch (e: Exception) {
                 _isSavingJob.value = false
@@ -1790,7 +1843,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         collectedByUid: String = "",
         collectedByName: String = "",
         collectedByRole: String = "",
-        onSuccess: () -> Unit = {}
+        onSuccess: () -> Unit = {},
+        onSavedPayment: ((PaymentEntity) -> Unit)? = null
     ) {
         if (!canCollectPayment()) {
             _syncMessage.value = "Payment collection is restricted by administration"
@@ -1798,7 +1852,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         viewModelScope.launch {
             try {
-                workspaceRepository.recordCustomerPayment(
+                val savedPaymentId = workspaceRepository.recordCustomerPayment(
                     customer = customer,
                     amount = amount,
                     dateTimestamp = dateTimestamp,
@@ -1809,7 +1863,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     collectedByName = collectedByName,
                     collectedByRole = collectedByRole
                 )
+                val wsId = activeWorkspaceId.value.orEmpty().ifBlank { customer.workspaceId }
+                val persistedPayment = if (onSavedPayment != null) {
+                    runCatching {
+                        database.paymentDao().getPaymentById(wsId, savedPaymentId)
+                    }.getOrNull() ?: PaymentEntity(
+                        id = savedPaymentId,
+                        workspaceId = wsId,
+                        customerId = customer.id,
+                        customerName = customer.name,
+                        amount = amount,
+                        paymentMethod = paymentMethod,
+                        notes = note,
+                        collectedByUid = currentUid.orEmpty(),
+                        collectedByName = settings.value.activePartnerName,
+                        collectedByRole = currentUserRole.value,
+                        collectorUid = collectedByUid.ifBlank { currentUid.orEmpty() },
+                        collectorName = collectedByName.ifBlank { settings.value.activePartnerName },
+                        collectorRole = collectedByRole.ifBlank { currentUserRole.value },
+                        collectedAt = dateTimestamp,
+                        createdAt = System.currentTimeMillis(),
+                        isSynced = false,
+                        status = "ACTIVE"
+                    )
+                } else null
                 _syncMessage.value = "Collection saved on this device; cloud sync pending"
+                if (persistedPayment != null) {
+                    onSavedPayment?.invoke(persistedPayment)
+                }
                 onSuccess()
             } catch (e: Exception) {
                 val code = (e as? com.google.firebase.firestore.FirebaseFirestoreException)?.code?.name ?: "SYNC_FAILED"
@@ -2338,7 +2419,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         onSuccess: (UserProfile) -> Unit = {},
         onError: (String) -> Unit = {}
     ) {
-        val user = FirebaseAuth.getInstance().currentUser
+        val user = runCatching { FirebaseAuth.getInstance().currentUser }.getOrNull()
         if (user == null || user.isAnonymous || user.phoneNumber.isNullOrBlank()) {
             onError("Please verify your phone number with OTP before creating an account.")
             return
@@ -2472,8 +2553,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun mapFirebaseAuthError(exception: Throwable?): String {
         if (exception == null) return "Authentication failed. Please try again."
+        val errorCode = (exception as? com.google.firebase.auth.FirebaseAuthException)?.errorCode
         val msg = exception.message?.lowercase() ?: ""
         return when {
+            isDemoEmulatorRequiredMessage(msg) ->
+                com.example.data.firebase.FirebaseAuthService.DEMO_EMULATOR_REQUIRED_MSG
+            isFirebaseConfigErrorMessage(msg) ->
+                com.example.data.firebase.FirebaseAuthService.FIREBASE_CONFIG_UNAVAILABLE_MSG
+            com.example.data.firebase.FirebaseAuthService.isWebVerificationCanceled(errorCode, exception.message) ->
+                com.example.data.firebase.FirebaseAuthService.WEB_VERIFICATION_CANCELED_MSG
+            com.example.data.firebase.FirebaseAuthService.isAppVerificationError(errorCode, exception.message) ->
+                com.example.data.firebase.FirebaseAuthService.APP_VERIFICATION_FAILED_MSG
             msg.contains("too_short") || msg.contains("format of the phone number") || msg.contains("invalid-phone-number") || msg.contains("e.164") ->
                 "Invalid phone number format. Please enter a valid 10-digit mobile number."
             exception is com.google.firebase.auth.FirebaseAuthInvalidUserException || msg.contains("user-not-found") ->
@@ -2550,9 +2640,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         _isSyncing.value = true
         var isFinished = false
 
-        // 15-second watchdog timer ensuring button never spins indefinitely
+        // 65-second watchdog timer aligned with PhoneAuthOptions 60s timeout + browser reCAPTCHA fallback
         val timeoutJob = viewModelScope.launch {
-            delay(15000L)
+            delay(65000L)
             if (!isFinished) {
                 isFinished = true
                 _isSyncing.value = false
@@ -2578,10 +2668,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     isFinished = true
                     timeoutJob.cancel()
                     _isSyncing.value = false
-                    val userMsg = if (msg.contains("network", ignoreCase = true) || msg.contains("unavailable", ignoreCase = true)) {
-                        "Unable to connect. Check your internet connection and try again."
-                    } else {
-                        msg
+                    val userMsg = when {
+                        isDemoEmulatorRequiredMessage(msg) ->
+                            com.example.data.firebase.FirebaseAuthService.DEMO_EMULATOR_REQUIRED_MSG
+                        isFirebaseConfigErrorMessage(msg) ->
+                            com.example.data.firebase.FirebaseAuthService.FIREBASE_CONFIG_UNAVAILABLE_MSG
+                        com.example.data.firebase.FirebaseAuthService.isWebVerificationCanceled(null, msg) ->
+                            com.example.data.firebase.FirebaseAuthService.WEB_VERIFICATION_CANCELED_MSG
+                        com.example.data.firebase.FirebaseAuthService.isAppVerificationError(null, msg) ->
+                            com.example.data.firebase.FirebaseAuthService.APP_VERIFICATION_FAILED_MSG
+                        msg.contains("network", ignoreCase = true) || msg.contains("unavailable", ignoreCase = true) ->
+                            "Unable to connect. Check your internet connection and try again."
+                        else -> msg
                     }
                     onError(userMsg)
                 }
@@ -2636,6 +2734,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         val e = result.exceptionOrNull()
                         val rawMsg = e?.message ?: "Invalid OTP Code"
                         val userMsg = when {
+                            isDemoEmulatorRequiredMessage(rawMsg) ->
+                                com.example.data.firebase.FirebaseAuthService.DEMO_EMULATOR_REQUIRED_MSG
+                            isFirebaseConfigErrorMessage(rawMsg) ->
+                                com.example.data.firebase.FirebaseAuthService.FIREBASE_CONFIG_UNAVAILABLE_MSG
                             rawMsg.contains("No account found", ignoreCase = true) || rawMsg.contains("Account not registered", ignoreCase = true) ->
                                 "No account found"
                             rawMsg.contains("session-expired", ignoreCase = true) || rawMsg.contains("expired", ignoreCase = true) ->
@@ -2677,10 +2779,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 e.printStackTrace()
             }
             workspaceRepository.stopWorkspaceListeners()
+            printJobCoordinator.onSessionCleared()
+            printerManager.onSessionCleared()
             _newEntryDraft.value = null
             draftActorUid = null
             // Authentication is per account; never write shared workspace settings after sign-out.
             onComplete()
         }
+    }
+
+    override fun onCleared() {
+        printJobCoordinator.onSessionCleared()
+        printerManager.onSessionCleared()
+        super.onCleared()
+    }
+
+    private fun isDemoEmulatorRequiredMessage(rawMessage: String): Boolean {
+        val lower = rawMessage.lowercase()
+        return lower.contains("demo-aidhunt-v16") ||
+            lower.contains("local firebase emulator") ||
+            lower.contains("api key not valid")
+    }
+
+    private fun isFirebaseConfigErrorMessage(rawMessage: String): Boolean {
+        val lower = rawMessage.lowercase()
+        return lower.contains("not initialized") ||
+            lower.contains("not configured") ||
+            lower.contains("configuration unavailable") ||
+            lower.contains("google-services") ||
+            lower.contains("firebaseapp")
     }
 }

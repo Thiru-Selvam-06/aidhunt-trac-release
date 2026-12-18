@@ -660,10 +660,10 @@ class ProductionDataProtectionVerificationTest {
     // =========================================================================
     @Test
     fun verify04_applicationIdentity_signingGate_and_productionFirebaseTracAidhuntCompatibility() {
-        // Verify BuildConfig identity matches production release 1.0.18 (versionCode 19)
+        // Verify BuildConfig identity matches production release 1.0.19 (versionCode 20)
         assertEquals("com.aistudio.aidhunttrac.cedlir", BuildConfig.APPLICATION_ID)
-        assertEquals("1.0.18", BuildConfig.VERSION_NAME)
-        assertEquals(19, BuildConfig.VERSION_CODE)
+        assertEquals("1.0.19", BuildConfig.VERSION_NAME)
+        assertEquals(20, BuildConfig.VERSION_CODE)
 
         val repoRoot = if (File(".firebaserc").exists()) File(".") else File("..")
 

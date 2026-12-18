@@ -1,0 +1,54 @@
+{
+  "version": "1.0.19",
+  "versionCode": 20,
+  "applicationId": "com.aistudio.aidhunttrac.cedlir",
+  "firebaseProject": "trac-aidhunt",
+  "roomDatabaseVersion": 24,
+  "roomDatabaseFilename": "aidhunt_trac_v4.db",
+  "targetCertificateSha256": "ae954fdb33bb43c6781a6e91f615ea8c7861e4a8c5d65a5c0ea878c693db20a5",
+  "sourceBaseline": {
+    "repository": "Thiru-Selvam-06/aidhunt-trac-release",
+    "verifiedMainCommit": "8d3398b039136443dbd5deccf160d221b5f2c36d",
+    "handoffSourceSnapshot": "924a6d00f2ea90ee533fa7eaf6808e670073fda6",
+    "restoredMainCommit": "767ec8aba5876ee187d13252c932c0733866807a",
+    "gitOverwritePerformed": false
+  },
+  "preservedGates": {
+    "sharedPartnerJobDeletionRelease": true,
+    "newLoanTransactionsEnabled": false,
+    "destructiveDatabaseMigration": false,
+    "signingFallbackPermitted": false,
+    "productionCredentialsIncluded": false
+  },
+  "sourceArchive": {
+    "path": ".build-outputs/AIDHUNT-TRAC-1.0.19-rc-source.zip",
+    "checksumFile": ".build-outputs/AIDHUNT-TRAC-1.0.19-rc-source.zip.sha256",
+    "publicationGuardFindings": 0
+  },
+  "sampleReports": {
+    "Sample_Business_Overview.pdf": {
+      "bytes": 3039,
+      "sha256": "546068a636d9f4d684f1ee12a14c04c4fd6e0fd499500f2973770320ff4a2797"
+    },
+    "Sample_Business_Overview.xlsx": {
+      "bytes": 6400,
+      "sha256": "b0b338dc3180eb9d4e21fcdbd9fb600dbd2d05099c6f10ef39f468544c2e2762"
+    },
+    "Sample_Entry_History.pdf": {
+      "bytes": 1872,
+      "sha256": "f250fcf807f8f86f10d7a81ce37979e5f54fbd3a1391b52882e05bd3d3e23c65"
+    },
+    "Sample_Entry_History.xlsx": {
+      "bytes": 4684,
+      "sha256": "c04bbb4be36122e519e3f3a93bc1169cb6fc8a63ea130cd427164cb064797599"
+    },
+    "Sample_Monthly_Business_Statement.pdf": {
+      "bytes": 7241,
+      "sha256": "d3d06d76407c99a3f96b300a6805a1e22f6772c8d59d515850da2a1b433ccaa9"
+    },
+    "Sample_Monthly_Business_Statement.xlsx": {
+      "bytes": 18600,
+      "sha256": "7a898564fd965ab8cfcfbfb982544cf091d1b23213837b79fcb80071afb524c7"
+    }
+  }
+}

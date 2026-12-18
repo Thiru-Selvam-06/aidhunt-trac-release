@@ -344,12 +344,11 @@ class ReportingPhase4ExcelAcceptanceTest {
 
         val excelWorkBilled = findSummaryNumericByLabel("Work Billed (by Actual Work Date)")
         val excelCollections = findSummaryNumericByLabel("Total Collections Received (by Actual Receipt Date)")
-        val excelBizPaid = findSummaryNumericByLabel("Business Paid Expenses (Net)")
-        val excelIPaid = findSummaryNumericByLabel("Partner Personal Expenses (I Paid - Net)")
-        val excelTotalExp = findSummaryNumericByLabel("Total Operating Expenses (All Funding Sources)")
-        val excelCashOnlyNet = findSummaryNumericByLabel("Cash-Only Operating Net (Collections - Business Paid)")
-        val excelTotalOpNet = findSummaryNumericByLabel("Total Operating Net (Collections - All Operating Expenses)")
-        val excelWithdrawals = findSummaryNumericByLabel("Partner Withdrawals in Period")
+        val excelBizPaid = findSummaryNumericByLabel("Expenses Paid from Cash")
+        val excelIPaid = findSummaryNumericByLabel("Expenses Paid Personally by Partners")
+        val excelTotalExp = findSummaryNumericByLabel("Total Operating Expenses")
+        val excelBusinessProfit = findSummaryNumericByLabel("Business Profit")
+        val excelWithdrawals = findSummaryNumericByLabel("Money Taken by Partners in Period")
         val excelCustomerDues = findSummaryNumericByLabel("Live Total Customer Dues (All-Time)")
 
         // Exact paisa reconciliation (0.00 difference) between Screen and Excel
@@ -358,15 +357,15 @@ class ReportingPhase4ExcelAcceptanceTest {
         assertEquals(screenStmt.profitability.businessPaidExpensesNet, excelBizPaid, 0.001)
         assertEquals(screenStmt.profitability.personallyFundedExpensesNet, excelIPaid, 0.001)
         assertEquals(screenStmt.profitability.totalOperatingExpensesNet, excelTotalExp, 0.001)
-        assertEquals(screenStmt.profitability.cashOnlyNet, excelCashOnlyNet, 0.001)
-        assertEquals(screenStmt.profitability.totalOperatingNet, excelTotalOpNet, 0.001)
+        assertEquals(screenStmt.profitability.totalOperatingNet, excelBusinessProfit, 0.001)
         assertEquals(screenStmt.withdrawalSummary.totalWithdrawals, excelWithdrawals, 0.001)
         assertEquals(screenStmt.receivablesSummary.liveTotalCustomerDues, excelCustomerDues, 0.001)
+        assertFalse(summarySheet.allTextValues().contains("Cash Received Less Business-Paid Expenses"))
+        assertFalse(pdfTextJoined.contains("Cash Received Less Business-Paid Expenses"))
 
         // Verify PDF also contains the exact formatted INR amounts
         assertTrue(pdfTextJoined.contains(PdfGeneratorHelper.formatInr(screenStmt.profitability.workBilled)))
         assertTrue(pdfTextJoined.contains(PdfGeneratorHelper.formatInr(screenStmt.profitability.totalCollections)))
-        assertTrue(pdfTextJoined.contains(PdfGeneratorHelper.formatInr(screenStmt.profitability.cashOnlyNet)))
         assertTrue(pdfTextJoined.contains(PdfGeneratorHelper.formatInr(screenStmt.profitability.totalOperatingNet)))
     }
 
@@ -613,55 +612,70 @@ class ReportingPhase4ExcelAcceptanceTest {
 
         val collections = metricVal("Total Collections Received (by Actual Receipt Date)")
         val cashCollections = stmt.profitability.cashCollections
-        val bizPaid = metricVal("Business Paid Expenses (Net)")
-        val iPaid = metricVal("Partner Personal Expenses (I Paid - Net)")
-        val totalOpExp = metricVal("Total Operating Expenses (All Funding Sources)")
-        val cashOnlyNet = metricVal("Cash-Only Operating Net (Collections - Business Paid)")
-        val totalOpNet = metricVal("Total Operating Net (Collections - All Operating Expenses)")
+        val bizPaid = metricVal("Expenses Paid from Cash")
+        val iPaid = metricVal("Expenses Paid Personally by Partners")
+        val totalOpExp = metricVal("Total Operating Expenses")
+        val businessProfit = metricVal("Business Profit")
 
         assertTrue("Personal I Paid expense must be > 0", iPaid > 0.0)
         assertEquals(bizPaid + iPaid, totalOpExp, 0.001)
-        assertEquals(cashCollections - bizPaid, cashOnlyNet, 0.001)
-        assertEquals(collections - totalOpExp, totalOpNet, 0.001)
+        assertEquals(collections - totalOpExp, businessProfit, 0.001)
+        assertFalse(summary.allTextValues().contains("Cash Received Less Business-Paid Expenses"))
 
         // Check Sheet 8 (Cash Reconciliation): Business Cash Outflow equals Business Paid only (excludes I Paid)
         val cashSheet = wb.sheetByName("8. Cash Reconciliation")!!
-        val bizOutflowRow = cashSheet.rows.first { r -> r.cells.any { it.textValue.contains("Business Paid Expenses Outflow") } }
+        val bizOutflowRow = cashSheet.rows.first { r -> r.cells.any { it.textValue.contains("Expenses Paid from Cash") } }
         assertEquals(-bizPaid, bizOutflowRow.cells[2].numericValue!!, 0.001)
     }
 
     // =========================================================================
-    // TEST 10: Historical Unverified notices remain present (never 0.00)
+    // TEST 10: Sync/integrity blockers show Unverified notices; clean history exports numeric Recorded cells
     // =========================================================================
     @Test
     fun test10_historicalUnverifiedNoticesAndPendingRejectedExclusionsInExcel() {
-        val input = createRichSyntheticSnapshotInput(isTamil = false, openingBasis = OpeningBalanceBasis.Unknown)
+        val inputWithSyncBlockers = createRichSyntheticSnapshotInput(isTamil = false, openingBasis = OpeningBalanceBasis.Unknown)
         val period = ReportPeriodSpec.forMonth(2026, 11)
-        val stmt = ReportingProjectionEngine.projectMonthlyBusinessStatement(input, period)
-        val wb = ExcelWorkbookEngine.readWorkbook(
-            ExcelGeneratorHelper.generateMonthlyBusinessStatementExcel(context, defaultSettings, stmt)!!
+        val blockedStmt = ReportingProjectionEngine.projectMonthlyBusinessStatement(inputWithSyncBlockers, period)
+        val blockedWb = ExcelWorkbookEngine.readWorkbook(
+            ExcelGeneratorHelper.generateMonthlyBusinessStatementExcel(context, defaultSettings, blockedStmt)!!
         )
 
-        val cashSheet = wb.sheetByName("8. Cash Reconciliation")!!
-        val openingRow = cashSheet.rows.first { r -> r.cells.any { it.textValue == "1. Opening Balance" } }
-        val closingRow = cashSheet.rows.first { r -> r.cells.any { it.textValue == "7. Closing Balance" } }
+        val cashSheet = blockedWb.sheetByName("8. Cash Reconciliation")!!
+        val openingRow = cashSheet.rows.first { r -> r.cells.any { it.textValue == "1. Opening Cash" } }
+        val closingRow = cashSheet.rows.first { r -> r.cells.any { it.textValue == "7. Closing Cash" } }
 
         val openingCell = openingRow.cells[2]
         val closingCell = closingRow.cells[2]
         assertEquals("Opening balance cell must be inlineStr when Unverified", "inlineStr", openingCell.cellType)
-        assertEquals("Unverified", openingCell.textValue)
+        assertEquals("Some records waiting to sync", openingCell.textValue)
         assertNull("Unverified opening balance must NEVER be numeric 0.00", openingCell.numericValue)
 
         assertEquals("Closing balance cell must be inlineStr when Unverified", "inlineStr", closingCell.cellType)
-        assertEquals("Unverified", closingCell.textValue)
+        assertEquals("Some records waiting to sync", closingCell.textValue)
         assertNull("Unverified closing balance must NEVER be numeric 0.00", closingCell.numericValue)
 
         // Sheet 11 must contain pending/rejected and unverified disclosures
-        val criteriaSheet = wb.sheetByName("11. Criteria and Limitations")!!
+        val criteriaSheet = blockedWb.sheetByName("11. Criteria and Limitations")!!
         val criteriaTexts = criteriaSheet.allTextValues().joinToString("\n")
-        assertTrue(criteriaTexts.contains("Opening cash balance is unverified"))
+        assertTrue(criteriaTexts.contains("Some recent records have not synced yet and will be included once synced."))
         assertTrue(criteriaTexts.contains("Excluded Pending Unsynced Records"))
         assertTrue(criteriaTexts.contains("Sync Queue Review Required"))
+
+        // Clean dataset (no pending/rejected ops) exports numeric Recorded cash balances automatically
+        val cleanInput = inputWithSyncBlockers.copy(
+            jobs = inputWithSyncBlockers.jobs.filter { it.isSynced },
+            pendingOperations = emptyList()
+        )
+        val cleanStmt = ReportingProjectionEngine.projectMonthlyBusinessStatement(cleanInput, period)
+        val cleanWb = ExcelWorkbookEngine.readWorkbook(
+            ExcelGeneratorHelper.generateMonthlyBusinessStatementExcel(context, defaultSettings, cleanStmt)!!
+        )
+        val cleanCashSheet = cleanWb.sheetByName("8. Cash Reconciliation")!!
+        val cleanOpenCell = cleanCashSheet.rows.first { r -> r.cells.any { it.textValue == "1. Opening Cash" } }.cells[2]
+        val cleanCloseCell = cleanCashSheet.rows.first { r -> r.cells.any { it.textValue == "7. Closing Cash" } }.cells[2]
+        assertEquals(0.0, cleanOpenCell.numericValue!!, 0.001)
+        assertEquals(2_300.0, cleanCloseCell.numericValue!!, 0.001)
+        assertTrue(cleanWb.sheetByName("1. Business Summary")!!.allTextValues().contains("From saved records"))
     }
 
     // =========================================================================
@@ -683,7 +697,7 @@ class ReportingPhase4ExcelAcceptanceTest {
 
         assertTrue("Tamil business title must be preserved in UTF-8 XML", allTamilTexts.contains("ஐட்ஹண்ட் டிராக்டர் சேவை"))
         assertTrue("Tamil report title must be preserved", allTamilTexts.contains("மாதாந்திர வணிக அறிக்கை"))
-        assertTrue("Tamil Unverified label must be preserved", allTamilTexts.contains("சரிபார்க்கப்படவில்லை"))
+        assertTrue("Tamil plain unverified cash status must be preserved", allTamilTexts.contains("சில பதிவுகள் ஒத்திசைவுக்காக காத்திருக்கின்றன"))
 
         val outDir = File("build/outputs/phase4_samples").apply { mkdirs() }
         excelTa.copyTo(File(outDir, "monthly_business_statement_11_sheets_ta.xlsx"), overwrite = true)

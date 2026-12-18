@@ -106,7 +106,8 @@ fun BusinessOverviewScreen(
     settlementRepayments: List<SettlementRepaymentEntity> = emptyList(),
     borrowingRequests: List<BorrowingRequestEntity> = emptyList(),
     settlementObligations: List<SettlementObligationEntity> = emptyList(),
-    reservedCash: Double = 0.0
+    reservedCash: Double = 0.0,
+    onReprintJob: ((JobEntryEntity) -> Unit)? = null
 ) {
     val isTamil = settings.language.equals("TA", ignoreCase = true)
     val hasPartnership = rememberBusinessPartnership(settings.workspaceId, workspaceMembers)
@@ -280,16 +281,17 @@ fun BusinessOverviewScreen(
                     ) {
                         Icon(
                             imageVector = Icons.Default.PictureAsPdf,
-                            contentDescription = "PDF",
+                            contentDescription = "Export PDF or Excel",
                             tint = Color(0xFFDC2626),
                             modifier = Modifier.size(15.dp)
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = if (isTamil) "PDF அறிக்கை" else "Export PDF",
+                            text = if (isTamil) "PDF / Excel ஏற்றுமதி" else "Export PDF / Excel",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF0F172A)
+                            color = Color(0xFF0F172A),
+                            maxLines = 1
                         )
                     }
                     if (showOverviewPdfDialog) {
@@ -514,7 +516,7 @@ fun BusinessOverviewScreen(
                 val availableBusinessBal = if (selectedMode == FinancialScopeMode.OVERALL) {
                     overviewSnapshot.availableBusinessCash
                 } else {
-                    statement.profitability.cashOnlyNet
+                    statement.profitability.totalOperatingNet
                 }
                 val expensesTotal = statement.expenseSummary.combinedOperating.netAmount
                 val withdrawalsTotal = statement.withdrawalSummary.totalWithdrawals
@@ -567,15 +569,18 @@ fun BusinessOverviewScreen(
                             modifier = Modifier.weight(1f)
                         )
 
-                        // Card 4: Available Business Balance (Overall) or Period Cash Net (Scoped)
+                        // Card 4: Available Business Balance (Overall) or Business Profit (Scoped)
                         OverviewSummaryCard(
                             title = if (selectedMode == FinancialScopeMode.OVERALL) {
                                 if (isTamil) "கிடைக்கும் இருப்பு" else "Available Business\nBalance"
                             } else {
-                                if (isTamil) "கால ரொக்க நிகர" else "Period Cash Net"
+                                if (isTamil) "வணிக லாபம்" else "Business Profit"
                             },
-                            amount = if (cashBalanceVerifying) (if (isTamil) "சரிபார்க்கிறது…" else "Verifying…")
-                            else formatInr(availableBusinessBal, settings.currency),
+                            amount = if (selectedMode == FinancialScopeMode.OVERALL && cashBalanceVerifying) {
+                                if (isTamil) "சரிபார்க்கிறது…" else "Verifying…"
+                            } else {
+                                formatInr(availableBusinessBal, settings.currency)
+                            },
                             subtitle = null,
                             icon = Icons.Default.AccountBalanceWallet,
                             iconBgColor = Color(0xFF9333EA),
@@ -584,8 +589,6 @@ fun BusinessOverviewScreen(
                             modifier = Modifier.weight(1f)
                         )
                     }
-
-                    if (selectedMode == FinancialScopeMode.OVERALL) balanceDisplayControls()
 
                     // Row 3: Expenses & Partner Withdrawals — clickable action cards
                     Row(
@@ -643,77 +646,122 @@ fun BusinessOverviewScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = if (isTamil) "ரொக்கம் vs செயல்பாட்டு நிகர லாபம்" else "Cash-Only vs Total Operating Net",
+                                    text = if (isTamil) "லாபம் & ரொக்க சுருக்கம்" else "Profit & Cash Summary",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF0F5132)
                                 )
+                                val closingStatus = statement.cashReconciliation.closingCashBalance
+                                val statusBg = when (closingStatus) {
+                                    is com.example.data.reporting.CashBalanceStatus.Verified -> Color(0xFFDCFCE7)
+                                    is com.example.data.reporting.CashBalanceStatus.Recorded -> Color(0xFFE0F2FE)
+                                    is com.example.data.reporting.CashBalanceStatus.Unverified -> Color(0xFFFEF3C7)
+                                }
+                                val statusFg = when (closingStatus) {
+                                    is com.example.data.reporting.CashBalanceStatus.Verified -> Color(0xFF166534)
+                                    is com.example.data.reporting.CashBalanceStatus.Recorded -> Color(0xFF0369A1)
+                                    is com.example.data.reporting.CashBalanceStatus.Unverified -> Color(0xFF92400E)
+                                }
+                                val statusLabel = when (closingStatus) {
+                                    is com.example.data.reporting.CashBalanceStatus.Recorded ->
+                                        "${formatInr(closingStatus.amount, settings.currency)} · ${com.example.ui.util.PlainCashStatusFormatter.statusBadgeLabel(closingStatus, isTamil)}"
+                                    else -> closingStatus.plainDisplayText(
+                                        isTamil = isTamil,
+                                        formatMoney = { formatInr(it, settings.currency) },
+                                        isClosing = true
+                                    )
+                                }
                                 Surface(
                                     shape = RoundedCornerShape(8.dp),
-                                    color = if (statement.cashReconciliation.closingCashBalance.isVerified) Color(0xFFDCFCE7) else Color(0xFFFEF3C7)
+                                    color = statusBg
                                 ) {
                                     Text(
-                                        text = if (statement.cashReconciliation.closingCashBalance.isVerified) {
-                                            if (isTamil) "ரொக்க இருப்பு: சரிபார்க்கப்பட்டது" else "Cash: Verified"
-                                        } else {
-                                            if (isTamil) "ரொக்க இருப்பு: சரிபார்க்கப்படவில்லை" else "Cash: Unverified"
-                                        },
+                                        text = statusLabel,
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (statement.cashReconciliation.closingCashBalance.isVerified) Color(0xFF166534) else Color(0xFF92400E),
+                                        color = statusFg,
                                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
                             }
 
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("overview_business_profit"),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Column {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Text(
-                                        text = if (isTamil) "ரொக்க நிகர லாபம்" else "Cash-Only Net",
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF64748B)
-                                    )
-                                    Text(
-                                        text = formatInr(statement.profitability.cashOnlyNet, settings.currency),
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (statement.profitability.cashOnlyNet >= 0) Color(0xFF0F9D58) else Color(0xFFDC2626)
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text(
-                                        text = if (isTamil) "மொத்த செயல்பாட்டு லாபம்" else "Total Operating Net",
-                                        fontSize = 11.sp,
-                                        color = Color(0xFF64748B)
+                                        text = if (isTamil) "வணிக லாபம்" else "Business Profit",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF334155)
                                     )
                                     Text(
                                         text = formatInr(statement.profitability.totalOperatingNet, settings.currency),
-                                        fontSize = 13.5.sp,
+                                        fontSize = 17.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (statement.profitability.totalOperatingNet >= 0) Color(0xFF0F172A) else Color(0xFFDC2626)
+                                        color = if (statement.profitability.totalOperatingNet >= 0) Color(0xFF15803D) else Color(0xFFDC2626)
                                     )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (isTamil) "மொத்த வசூல்" else "Total Collected",
+                                            fontSize = 10.5.sp,
+                                            color = Color(0xFF64748B)
+                                        )
+                                        Text(
+                                            text = formatInr(totalCollected, settings.currency),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFF0F172A)
+                                        )
+                                    }
+                                    Column(modifier = Modifier.weight(1f), horizontalAlignment = Alignment.End) {
+                                        Text(
+                                            text = if (isTamil) "மொத்த செலவுகள்" else "Total Operating Expenses",
+                                            fontSize = 10.5.sp,
+                                            color = Color(0xFF64748B)
+                                        )
+                                        Text(
+                                            text = formatInr(expensesTotal, settings.currency),
+                                            fontSize = 13.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color(0xFFDC2626)
+                                        )
+                                    }
                                 }
                             }
 
-                            Text(
-                                text = if (isTamil) {
-                                    "வணிகச் செலவு: ${formatInr(statement.expenseSummary.businessPaid.netAmount, settings.currency)} · நேரடி (I Paid): ${formatInr(statement.expenseSummary.personallyFundedIPaid.netAmount, settings.currency)}"
-                                } else {
-                                    "Business Paid: ${formatInr(statement.expenseSummary.businessPaid.netAmount, settings.currency)} · I Paid (Personal): ${formatInr(statement.expenseSummary.personallyFundedIPaid.netAmount, settings.currency)}"
-                                },
-                                fontSize = 11.sp,
-                                color = Color(0xFF475569)
+                            com.example.ui.components.ViewBalanceDetailsCard(
+                                breakdown = com.example.ui.util.UnifiedCashProjection.breakdownFromStatement(
+                                    statement = statement,
+                                    availableCashOverride = if (selectedMode == FinancialScopeMode.OVERALL) overviewSnapshot.availableBusinessCash else null
+                                ),
+                                currency = settings.currency,
+                                isTamil = isTamil,
+                                finalLabelOverride = if (selectedMode == FinancialScopeMode.OVERALL) {
+                                    if (isTamil) "= கிடைக்கக்கூடிய வணிக இருப்பு" else "= Available Business Balance"
+                                } else null,
+                                onOpenExpenses = onNavigateToExpenses,
+                                onOpenWithdrawals = onNavigateToWithdrawals
                             )
 
                             if (pendingInfo.hasPending || pendingInfo.needsReview) {
                                 Text(
                                     text = if (isTamil) {
-                                        "ஒத்திசைவு நிலுவை / நிராகரிக்கப்பட்ட பதிவுகள் உறுதிப்படுத்தப்பட்ட கணக்கில் சேர்க்கப்படவில்லை."
+                                        "ஒத்திசைக்கப்படாத அல்லது ஆய்வு தேவைப்படும் பதிவுகள் சேமித்த அறிக்கை தொகைகளில் சேர்க்கப்படவில்லை."
                                     } else {
-                                        "Pending/rejected unsynced records are excluded from confirmed report totals."
+                                        "Pending or rejected unsynced records are excluded from saved report totals."
                                     },
                                     fontSize = 11.sp,
                                     color = Color(0xFF92400E),
@@ -763,13 +811,13 @@ fun BusinessOverviewScreen(
                                     )
                                     Text(
                                         text = when (selectedChartMetric) {
-                                            OverviewChartMetric.AMOUNT -> if (isTamil) "ஒவ்வொரு இயக்குநரின் பதிவு செய்யப்பட்ட தொகை" else "Total recorded amount by each driver/operator"
-                                            OverviewChartMetric.HOURS -> if (isTamil) "ஒவ்வொரு இயக்குநரின் வேலை நேரம்" else "Total hours worked by each driver/operator"
-                                            OverviewChartMetric.JOBS -> if (isTamil) "ஒவ்வொரு இயக்குநரின் பணிகள் எண்ணிக்கை" else "Total jobs completed by each driver/operator"
+                                            OverviewChartMetric.AMOUNT -> if (isTamil) "ஒவ்வொரு இயக்குநரின் பதிவு செய்யப்பட்ட வேலை மதிப்பு (சொந்த சம்பளம் அல்ல)" else "Recorded work value by driver / operator (not personal payout)"
+                                            OverviewChartMetric.HOURS -> if (isTamil) "ஒவ்வொரு இயக்குநரின் வேலை நேரம்" else "Total hours worked by driver / operator"
+                                            OverviewChartMetric.JOBS -> if (isTamil) "ஒவ்வொரு இயக்குநரின் பணிகள் எண்ணிக்கை" else "Total jobs completed by driver / operator"
                                         },
                                         fontSize = 11.sp,
                                         color = Color(0xFF64748B),
-                                        maxLines = 1,
+                                        maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                 }
@@ -1041,17 +1089,29 @@ fun BusinessOverviewScreen(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            IconButton(
+                            OutlinedButton(
                                 onClick = { showEntryHistoryExportDialog = true },
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, Color(0xFFE2E8F0)),
+                                colors = ButtonDefaults.outlinedButtonColors(containerColor = Color.White),
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                                 modifier = Modifier
-                                    .size(48.dp)
+                                    .height(34.dp)
                                     .testTag("btn_export_entry_history")
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.PictureAsPdf,
-                                    contentDescription = if (isTamil) "புதிய & பழைய பதிவு வரலாறு ஏற்றுமதி" else "Export New & Old Entry History",
+                                    contentDescription = if (isTamil) "புதிய & பழைய பதிவு வரலாறு (PDF / Excel)" else "Export New & Old Entry History (PDF / Excel)",
                                     tint = Color(0xFFDC2626),
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "PDF / Excel",
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = Color(0xFF0F172A),
+                                    maxLines = 1
                                 )
                             }
 
@@ -1307,7 +1367,8 @@ fun BusinessOverviewScreen(
                 onEditJob = { edited ->
                     onEditJob?.invoke(edited)
                     selectedJobForDetail = null
-                }
+                },
+                onReprintJob = onReprintJob
             )
         }
     }

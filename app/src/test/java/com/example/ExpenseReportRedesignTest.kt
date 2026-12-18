@@ -99,8 +99,11 @@ class ExpenseReportRedesignTest {
         compose.onNodeWithText("Total Entries", substring = true).assertIsDisplayed()
         compose.onNodeWithText("Avg. per Entry", substring = true).assertIsDisplayed()
 
-        // Add Expense button
-        compose.onNodeWithText("Add Expense", substring = true).assertIsDisplayed()
+        // Add Expense button (compact "+ Add" button next to Export introduced in 1.0.19)
+        compose.onNodeWithTag("btn_add_expense_top")
+            .assertIsDisplayed()
+            .assertHasClickAction()
+            .assertTextContains("Add", substring = true)
 
         // Decorative tractor banner is REMOVED
         compose.onNodeWithText("Track and manage all fleet expenses").assertDoesNotExist()

@@ -405,7 +405,7 @@ class ReportingPhase2UiAndIntegrationTest {
             payments = listOf(payment(1L, decDate, 5000.0, method = "Cash")),
             workspaceMembers = listOf(owner)
         )
-        // Unknown opening balance -> Unverified
+        // Clean history without baseline -> automatic Recorded opening (₹0) and closing (₹5,000) with "From saved records"
         var inputState by mutableStateOf(baseInput)
         compose.setContent {
             MyApplicationTheme {
@@ -416,14 +416,22 @@ class ReportingPhase2UiAndIntegrationTest {
             }
         }
         compose.onNodeWithTag("monthly_business_statement_list").performScrollToNode(hasTestTag("statement_cash_reconciliation_card"))
-        compose.onNode(hasTestTag("statement_opening_cash") and hasAnyDescendant(hasText("Unverified", substring = true))).assertExists()
-        compose.onNode(hasTestTag("statement_closing_cash") and hasAnyDescendant(hasText("Unverified", substring = true))).assertExists()
+        compose.onNode(hasTestTag("statement_opening_cash") and hasAnyDescendant(hasText("₹0", substring = true))).assertExists()
+        compose.onNode(hasTestTag("statement_closing_cash") and hasAnyDescendant(hasText("₹5,000", substring = true))).assertExists()
+        assertTrue(compose.onAllNodesWithText("From saved records", substring = true).fetchSemanticsNodes().size >= 2)
 
-        // Supply VerifiedBaseline + no undated/pending blockers -> rows display verified rupee balances
+        // Undated transaction -> bounded period shows plain Unverified warning (never fabricated zero)
+        inputState = baseInput.copy(expenses = listOf(expense(9L, 0L, 400.0)))
+        compose.waitForIdle()
+        compose.onNode(hasTestTag("statement_opening_cash") and hasAnyDescendant(hasText("Some older cash records need checking", substring = true))).assertExists()
+        compose.onNode(hasTestTag("statement_closing_cash") and hasAnyDescendant(hasText("Some older cash records need checking", substring = true))).assertExists()
+
+        // Supply VerifiedBaseline + no undated/pending blockers -> rows display physically verified rupee balances
         inputState = baseInput.copy(openingBalanceBasis = OpeningBalanceBasis.VerifiedBaseline(openingCash = 1000.0))
         compose.waitForIdle()
         compose.onNode(hasTestTag("statement_opening_cash") and hasAnyDescendant(hasText("₹1,000", substring = true))).assertExists()
         compose.onNode(hasTestTag("statement_closing_cash") and hasAnyDescendant(hasText("₹6,000", substring = true))).assertExists()
+        assertTrue(compose.onAllNodesWithText("Physically verified", substring = true).fetchSemanticsNodes().size >= 2)
     }
 
     @Test
@@ -538,7 +546,7 @@ class ReportingPhase2UiAndIntegrationTest {
         }
         compose.onNode(hasTestTag("monthly_statement_header_card") and hasAnyDescendant(hasText("மாதாந்திர வணிக அறிக்கை", substring = true))).assertExists()
         compose.onNodeWithTag("monthly_business_statement_list").performScrollToNode(hasTestTag("statement_profitability_card"))
-        compose.onNode(hasTestTag("statement_profitability_card") and hasAnyDescendant(hasText("ரொக்க நிகரம் மட்டும்", substring = true))).assertExists()
+        compose.onNode(hasTestTag("statement_profitability_card") and hasAnyDescendant(hasText("வணிக லாபம்", substring = true))).assertExists()
     }
 
     @Test

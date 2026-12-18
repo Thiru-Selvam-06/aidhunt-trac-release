@@ -38,21 +38,77 @@ class FirebaseAuthService(
     private val scope: CoroutineScope = CoroutineScope(Dispatchers.IO)
 ) : AuthService {
 
+    companion object {
+        const val FIREBASE_CONFIG_UNAVAILABLE_MSG =
+            "Firebase configuration unavailable in this preview build. Use a configured release or isolated demo build to sign in."
+        const val DEMO_EMULATOR_REQUIRED_MSG =
+            "Isolated demo configuration (demo-aidhunt-v16) is active without local Firebase Emulators. Sign-in is blocked to protect production (trac-aidhunt); run the deviceTest build with local Firebase Emulators or the signed release build to sign in."
+        const val WEB_VERIFICATION_CANCELED_MSG =
+            "Verification was canceled. Please complete the browser security check to receive your OTP, or sign in with Google or Email."
+        const val APP_VERIFICATION_FAILED_MSG =
+            "App verification did not complete. Please retry and finish the security check, or sign in with Google or Email."
+
+        internal fun isWebVerificationCanceled(errorCode: String?, message: String?): Boolean {
+            val combined = "${errorCode.orEmpty()} ${message.orEmpty()}".lowercase()
+            return combined.contains("web operation was canceled") ||
+                combined.contains("web_context_canceled") ||
+                combined.contains("web-context-canceled") ||
+                combined.contains("web_context_already_presented") ||
+                combined.contains("user_cancelled") ||
+                combined.contains("canceled by the user") ||
+                combined.contains("cancelled by the user")
+        }
+
+        internal fun isAppVerificationError(errorCode: String?, message: String?): Boolean {
+            val combined = "${errorCode.orEmpty()} ${message.orEmpty()}".lowercase()
+            return combined.contains("missing-client-identifier") ||
+                combined.contains("missing_client_identifier") ||
+                combined.contains("missing a valid app identifier") ||
+                combined.contains("captcha_check_failed") ||
+                combined.contains("captcha-check-failed") ||
+                combined.contains("missing_recaptcha_token") ||
+                combined.contains("invalid_recaptcha_token") ||
+                combined.contains("invalid_recaptcha_action") ||
+                combined.contains("recaptcha") ||
+                combined.contains("play_integrity") ||
+                combined.contains("play integrity") ||
+                combined.contains("playintegrity") ||
+                combined.contains("app-not-authorized") ||
+                combined.contains("app_not_authorized") ||
+                combined.contains("not authorized to use firebase authentication")
+        }
+    }
+
     private val TAG = "FirebaseAuthService"
 
     private val firestoreRepository: FirestoreRepository by lazy { FirestoreRepository(context) }
 
+    private var unavailableAuthMessage: String = FIREBASE_CONFIG_UNAVAILABLE_MSG
+
+    private fun isIsolatedDemoWithoutEmulator(app: FirebaseApp): Boolean =
+        app.options.projectId == FirebaseEnvironment.DEMO_PROJECT && !com.example.BuildConfig.DEVICE_TEST
+
+    private fun resolveFirebaseApp(): FirebaseApp? =
+        FirebaseApp.getApps(context).firstOrNull()
+            ?: if (FirebaseEnvironment.isRobolectricUnitTest()) null else FirebaseApp.initializeApp(context)
+
     private val auth: FirebaseAuth? by lazy {
         try {
-            val app = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context)
+            val app = resolveFirebaseApp()
             if (app == null) {
+                unavailableAuthMessage = FIREBASE_CONFIG_UNAVAILABLE_MSG
                 Log.w(TAG, "FirebaseApp is not configured for this build variant; FirebaseAuth is unavailable.")
                 return@lazy null
             }
+            if (isIsolatedDemoWithoutEmulator(app)) {
+                unavailableAuthMessage = DEMO_EMULATOR_REQUIRED_MSG
+                Log.w(TAG, "Isolated demo Firebase (demo-aidhunt-v16) active without DEVICE_TEST emulator wiring; interactive sign-in disabled.")
+                return@lazy null
+            }
             val instance = FirebaseAuth.getInstance(app)
-            if (com.example.BuildConfig.DEBUG) {
+            if (com.example.BuildConfig.DEVICE_TEST || app.options.projectId == FirebaseEnvironment.DEMO_PROJECT) {
                 instance.firebaseAuthSettings.setAppVerificationDisabledForTesting(true)
-                Log.d("TRAC_AUTH", "DEBUG build: setAppVerificationDisabledForTesting(true)")
+                Log.d("TRAC_AUTH", "Demo/emulator build: setAppVerificationDisabledForTesting(true)")
             }
             instance
         } catch (e: Exception) {
@@ -63,7 +119,7 @@ class FirebaseAuthService(
 
     private val firestore: FirebaseFirestore? by lazy {
         try {
-            val app = FirebaseApp.getApps(context).firstOrNull() ?: FirebaseApp.initializeApp(context)
+            val app = resolveFirebaseApp()
             if (app == null) {
                 Log.w(TAG, "FirebaseApp is not configured for this build variant; FirebaseFirestore is unavailable.")
                 return@lazy null
@@ -115,7 +171,11 @@ class FirebaseAuthService(
     override suspend fun signInWithGoogle(context: Context, webClientId: String?): Result<UserProfile> {
         val ticket = signInEpoch.incrementAndGet()
         return try {
-            val currentAuth = auth ?: return Result.failure(IllegalStateException("Firebase is not initialized."))
+            val currentAuth = auth ?: run {
+                val reason = unavailableAuthMessage
+                _authState.value = AuthState.Error(reason)
+                return Result.failure(IllegalStateException(reason))
+            }
 
             _authState.value = AuthState.Loading
             val credentialManager = CredentialManager.create(context)
@@ -174,7 +234,11 @@ class FirebaseAuthService(
     override suspend fun signInWithEmail(email: String, password: String): Result<UserProfile> {
         val ticket = signInEpoch.incrementAndGet()
         return try {
-            val currentAuth = auth ?: return Result.failure(IllegalStateException("Firebase is not initialized."))
+            val currentAuth = auth ?: run {
+                val reason = unavailableAuthMessage
+                _authState.value = AuthState.Error(reason)
+                return Result.failure(IllegalStateException(reason))
+            }
             _authState.value = AuthState.Loading
             val authResult = currentAuth.signInWithEmailAndPassword(email.trim(), password).awaitTask()
             val user = authResult.user ?: throw IllegalStateException("Firebase user is null after email sign in")
@@ -218,7 +282,9 @@ class FirebaseAuthService(
         val ticket = signInEpoch.incrementAndGet()
         val currentAuth = auth
         if (currentAuth == null) {
-            onError("Firebase Auth is not initialized.")
+            val reason = unavailableAuthMessage
+            _authState.value = AuthState.Error(reason)
+            onError(reason)
             return
         }
 
@@ -236,7 +302,7 @@ class FirebaseAuthService(
 
         var callbacksHandled = false
         val watchdogJob = scope.launch {
-            kotlinx.coroutines.delay(15000L)
+            kotlinx.coroutines.delay(65000L)
             if (!callbacksHandled && signInEpoch.get() == ticket) {
                 callbacksHandled = true
                 Log.w("TRAC_AUTH", "OTP_SEND_TIMEOUT")
@@ -284,9 +350,14 @@ class FirebaseAuthService(
                 if (callbacksHandled || signInEpoch.get() != ticket) return
                 callbacksHandled = true
                 watchdogJob.cancel()
-                Log.e("TRAC_AUTH", "OTP_VERIFICATION_FAILED error=${e.javaClass.simpleName} msg=${e.message}")
+                val errorCode = (e as? com.google.firebase.auth.FirebaseAuthException)?.errorCode
+                Log.e("TRAC_AUTH", "OTP_VERIFICATION_FAILED error=${e.javaClass.simpleName} code=$errorCode msg=${e.message}")
                 val msg = e.message ?: ""
                 val userFriendlyMsg = when {
+                    isWebVerificationCanceled(errorCode, msg) ->
+                        WEB_VERIFICATION_CANCELED_MSG
+                    isAppVerificationError(errorCode, msg) ->
+                        APP_VERIFICATION_FAILED_MSG
                     msg.contains("TOO_SHORT", ignoreCase = true) ||
                     msg.contains("format of the phone number", ignoreCase = true) ->
                         "Invalid phone number format. Please enter a valid 10-digit mobile number."
@@ -338,7 +409,11 @@ class FirebaseAuthService(
     override suspend fun verifyPhoneOtp(verificationId: String, otpCode: String): Result<UserProfile> {
         val ticket = signInEpoch.incrementAndGet()
         return try {
-            val currentAuth = auth ?: return Result.failure(IllegalStateException("Firebase not initialized."))
+            val currentAuth = auth ?: run {
+                val reason = unavailableAuthMessage
+                _authState.value = AuthState.Error(reason)
+                return Result.failure(IllegalStateException(reason))
+            }
 
             _authState.value = AuthState.Loading
 

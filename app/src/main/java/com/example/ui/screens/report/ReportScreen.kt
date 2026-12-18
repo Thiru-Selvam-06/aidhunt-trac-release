@@ -163,7 +163,14 @@ fun ReportScreen(
     cashBalanceState: com.example.data.firebase.CashBalanceState = com.example.data.firebase.CashBalanceState(),
     selectedReportingPeriod: com.example.data.reporting.ReportPeriodSpec = com.example.data.reporting.ReportPeriodSpec.defaultCurrentIstMonth(),
     onUpdateReportingPeriod: (com.example.data.reporting.ReportPeriodSpec) -> Unit = {},
-    reportingSnapshotInput: com.example.data.reporting.ReportingSnapshotInput? = null
+    reportingSnapshotInput: com.example.data.reporting.ReportingSnapshotInput? = null,
+    printerManager: com.example.printing.BluetoothPrinterManager? = null,
+    onOpenPrinterSettings: (() -> Unit)? = null,
+    onRecordPaymentWithPrintOption: ((CustomerEntity, Double, Long, String, String, String, String, String, Boolean) -> Unit)? = null,
+    onPrintCustomerDues: ((CustomerEntity, List<JobEntryEntity>) -> Unit)? = null,
+    onPrintCustomerStatement: ((CustomerEntity, List<JobEntryEntity>, List<com.example.data.entity.PaymentEntity>) -> Unit)? = null,
+    onReprintJob: ((JobEntryEntity) -> Unit)? = null,
+    onReprintCollection: ((com.example.data.entity.PaymentEntity) -> Unit)? = null
 ) {
     val isTamil = settings.language.equals("TA", ignoreCase = true)
     val hasLoanHistory = externalLoans.isNotEmpty() || externalLoanRepayments.isNotEmpty()
@@ -335,7 +342,8 @@ fun ReportScreen(
                     settlementRepayments = settlementRepayments,
                     borrowingRequests = borrowingRequests,
                     settlementObligations = settlementObligations,
-                    reservedCash = borrowingOverview.reservedCash
+                    reservedCash = borrowingOverview.reservedCash,
+                    onReprintJob = onReprintJob
                 )
             }
             ReportSubPage.WITHDRAWAL -> {
@@ -396,7 +404,13 @@ fun ReportScreen(
                     actorUid = currentUid,
                     workspaceMembers = workspaceMembers,
                     partners = partners,
-                    expenses = expenses
+                    expenses = expenses,
+                    printerManager = printerManager,
+                    onOpenPrinterSettings = onOpenPrinterSettings,
+                    onRecordPaymentWithPrintOption = onRecordPaymentWithPrintOption,
+                    onPrintCustomerDues = onPrintCustomerDues,
+                    onPrintCustomerStatement = onPrintCustomerStatement,
+                    onReprintJob = onReprintJob
                 )
             }
             ReportSubPage.COLLECTION_HISTORY -> {
@@ -410,7 +424,9 @@ fun ReportScreen(
                     currentUid = currentUid,
                     ownerName = actorName,
                     onDeleteCollection = onDeleteCollection,
-                    pendingActions = pendingActions
+                    pendingActions = pendingActions,
+                    onReprintCollection = onReprintCollection,
+                    initialViewMode = CollectionViewMode.BY_CUSTOMER
                 )
             }
             ReportSubPage.EXTERNAL_LOANS -> {
@@ -735,7 +751,7 @@ fun ReportMenuDashboard(
                                     )
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
-                                        text = if (isTamil) "ரொக்கம் & செயல்பாட்டு நிகர லாபம், பண இருப்பு, பங்குதாரர் கணக்கு" else "Dual profitability, cash reconciliation & partner accounts",
+                                        text = if (isTamil) "லாப சுருக்கம், ரொக்க விவரம் & பங்குதாரர் கணக்குகள்" else "Profit summary, cash movement & partner accounts",
                                         fontSize = 11.5.sp,
                                         color = Color(0xFF64748B),
                                         maxLines = 1,

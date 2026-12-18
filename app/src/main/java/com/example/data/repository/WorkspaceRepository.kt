@@ -1116,10 +1116,18 @@ class WorkspaceRepository(
         if (visibleIds.isEmpty()) {
             return
         }
+        val creatorOwnerWorkspaceIds = if (currentUserRole == com.example.data.auth.RoleUtils.ROLE_OWNER) {
+            visibleIds.filter { wsId ->
+                val ws = currentWorkspace.value?.takeIf { it.workspaceId == wsId }
+                ws == null || ws.ownerUid == currentAuthUid
+            }.toSet()
+        } else {
+            emptySet()
+        }
         firestoreRepository.startRealtimeListenersForWorkspaces(
             workspaceIds = visibleIds,
             operatorWorkspaceIds = if (currentUserRole == com.example.data.auth.RoleUtils.ROLE_OPERATOR) visibleIds else emptySet(),
-            ownerWorkspaceIds = if (currentUserRole == com.example.data.auth.RoleUtils.ROLE_OWNER) visibleIds else emptySet(),
+            ownerWorkspaceIds = creatorOwnerWorkspaceIds,
             onMembershipUpdated = { members, wsId ->
                 if (wsId == _activeWorkspaceId.value) {
                     val uid = getEffectiveActorUid().orEmpty()
@@ -1374,7 +1382,12 @@ class WorkspaceRepository(
             onNotificationsUpdated = { remoteNotifications, listenerWsId ->
                 val snapshotActor = getEffectiveActorUid()
                 scope.launch {
-                    if (snapshotActor.isNullOrBlank() || snapshotActor != activeUid || snapshotActor != getEffectiveActorUid() || listenerWsId != _activeWorkspaceId.value) {
+                    if (snapshotActor.isNullOrBlank() ||
+                        snapshotActor != activeUid ||
+                        snapshotActor != getEffectiveActorUid() ||
+                        listenerWsId != _activeWorkspaceId.value ||
+                        !isCurrentOriginalOwner(com.example.data.sync.OwnerVisitKey(listenerWsId, snapshotActor))
+                    ) {
                         return@launch
                     }
                     require(remoteNotifications.all { it.workspaceId == listenerWsId }) { "Notification snapshot workspace mismatch" }
@@ -3378,14 +3391,16 @@ class WorkspaceRepository(
             item.targetAudience != com.example.data.sync.OwnerVisitActivity.AUDIENCE
 
     private fun notificationVisible(item: AppNotificationEntity, uid: String, isOwner: Boolean): Boolean {
+        if (!isOwner || uid.isBlank() || item.workspaceId.isBlank()) return false
+        if (!isCurrentOriginalOwner(com.example.data.sync.OwnerVisitKey(item.workspaceId, uid))) return false
         if (item.actorUid == uid || (item.recipientUid.isNotBlank() && item.recipientUid != uid)) return false
-        if (item.targetAudience == com.example.data.sync.OwnerVisitActivity.AUDIENCE)
-            return isOwner && isCurrentOriginalOwner(com.example.data.sync.OwnerVisitKey(item.workspaceId, uid)) &&
-                _activeWorkspaceMembers.value.any {
-                    it.workspaceId == item.workspaceId && it.uid == item.actorUid &&
-                        it.status.equals("ACTIVE", true) && (com.example.data.auth.RoleUtils.normalizeRole(it.role) == com.example.data.auth.RoleUtils.ROLE_PARTNER)
-                }
-        if (!isOwner) return item.targetAudience == AppNotificationEntity.AUDIENCE_PARTNER_TARGETED && item.recipientUid == uid
+        if (item.targetAudience == com.example.data.sync.OwnerVisitActivity.AUDIENCE) {
+            return _activeWorkspaceMembers.value.any {
+                it.workspaceId == item.workspaceId && it.uid == item.actorUid &&
+                    it.status.equals("ACTIVE", true) &&
+                    (com.example.data.auth.RoleUtils.normalizeRole(it.role) == com.example.data.auth.RoleUtils.ROLE_PARTNER)
+            }
+        }
         // Older client-created copies lack a commit guarantee. Corroborated copies are
         // represented by the verified local row, with the old read flag preserved.
         return item.targetAudience != AppNotificationEntity.AUDIENCE_OWNER_ONLY ||
@@ -3396,14 +3411,18 @@ class WorkspaceRepository(
         authorizedRecords(
             workspaceId,
             financial = true,
-            records = if (actorUid.isBlank()) kotlinx.coroutines.flow.flowOf(emptyList())
-            else appNotificationDao.observeVisibleNotifications(workspaceId, actorUid, isOwner)
-                .map { items -> items.filter { notificationVisible(it, actorUid, isOwner) } }
+            records = if (!isOwner || actorUid.isBlank()) {
+                kotlinx.coroutines.flow.flowOf(emptyList())
+            } else {
+                appNotificationDao.observeVisibleNotifications(workspaceId, actorUid, true)
+                    .map { items -> items.filter { notificationVisible(it, actorUid, true) } }
+            }
         )
 
     suspend fun markNotificationRead(workspaceId: String, notificationId: String) {
         val uid = getEffectiveActorUid().orEmpty()
         if (workspaceId.isBlank() || notificationId.isBlank() || uid.isBlank()) return
+        if (!isCurrentOriginalOwner(com.example.data.sync.OwnerVisitKey(workspaceId, uid))) return
         val readAt = System.currentTimeMillis()
         val item = appNotificationDao.getById(workspaceId, notificationId) ?: return
         if (_activeWorkspaceId.value != workspaceId || !notificationVisible(item, uid, isOwnerOfWorkspace(workspaceId))) return
@@ -3422,6 +3441,7 @@ class WorkspaceRepository(
     suspend fun markAllNotificationsRead(workspaceId: String) {
         val uid = getEffectiveActorUid().orEmpty()
         if (workspaceId.isBlank() || uid.isBlank() || _activeWorkspaceId.value != workspaceId) return
+        if (!isCurrentOriginalOwner(com.example.data.sync.OwnerVisitKey(workspaceId, uid))) return
         val isOwner = isOwnerOfWorkspace(workspaceId)
         val readAt = System.currentTimeMillis()
         val unreadIds = appNotificationDao.getAllOnce(workspaceId)

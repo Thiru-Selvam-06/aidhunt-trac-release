@@ -1,0 +1,35 @@
+%PDF-1.4
+1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj
+2 0 obj << /Type /Pages /Kids [ 4 0 R ] /Count 1 >> endobj
+3 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj
+4 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >> endobj
+5 0 obj << /Length 1475 >>
+stream
+BT /F1 9 Tf 28 800 Td
+(AIDHUNT Trac Demo Farm Services) Tj 0 -12 Td
+(NEW & OLD WORK ENTRY HISTORY REPORT) Tj 0 -12 Td
+(Period: All Confirmed Entries) Tj 0 -12 Td
+(Generated: 12 Dec 2026, 07:47 PM IST) Tj 0 -12 Td
+(Filters: Entry Type: New & Old Work Entries • Period: All Confirmed Entries • All Partners & Tractors) Tj 0 -12 Td
+(2 Confirmed Entries \(1 New, 1 Old\)) Tj 0 -12 Td
+(NEW & OLD WORK ENTRY HISTORY SUMMARY) Tj 0 -12 Td
+(Total Confirmed Work Entries: 2 \(1 New, 1 Old/Historical\)) Tj 0 -12 Td
+(Total Tractor Duration: 8.00 hrs \(480 mins\)) Tj 0 -12 Td
+(Total Work Billed: ₹11,500.00) Tj 0 -12 Td
+(Amount Received on Jobs: ₹8,500.00) Tj 0 -12 Td
+(Pending Balance on Jobs: ₹3,000.00) Tj 0 -12 Td
+(Excluded Unsynced Entries: 0 pending entry\(s\)) Tj 0 -12 Td
+(WORK ENTRY SCHEDULE \(New & Old Work Entries\)) Tj 0 -12 Td
+(2 confirmed work entries ordered by work date \(IST\)) Tj 0 -12 Td
+(JOB # / WORK DATE | TYPE | CUSTOMER | WORK & TRACTOR | HOURS | BILLED | DUE) Tj 0 -12 Td
+(#201 • 10 Nov 2026 | NEW | Senthil Gounder | Cultivator \(Swaraj 744 • Thiru Selvam\) | 5h | ₹7,500.00 | ₹3,000.00) Tj 0 -12 Td
+(#202 • 15 Oct 2026 | OLD | Meenakshi Farms | Rotavator \(Mahindra 575 • Partner Arjun\) | 3h | ₹4,000.00 | ₹0.00) Tj 0 -12 Td
+(TOTAL \(2 Jobs\) | 1 N / 1 O | Paid: ₹8,500.00 |  | 8h | ₹11,500.00 | ₹3,000.00) Tj 0 -12 Td
+(Page 1 of 1) Tj 0 -12 Td
+(Generated via AIDHUNT Trac • Confirmed Financial Projection) Tj 0 -12 Td
+ET
+
+endstream
+endobj
+trailer << /Root 1 0 R >>
+%%EOF
