@@ -2,6 +2,7 @@ package com.example
 
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.semantics.SemanticsProperties
 import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -59,11 +60,13 @@ class TamilLocalizationDeviceTest {
                 workspaceMembers = listOf(member), currentUid = member.uid, initialScope = scope)
         } }
         compose.runOnIdle { language.value = "TA" }
-        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("தொகை"))
+        val overview = compose.onNode(hasScrollToIndexAction() and
+            SemanticsMatcher.keyIsDefined(SemanticsProperties.VerticalScrollAxisRange))
+        overview.performScrollToNode(hasText("தொகை"))
         compose.onNodeWithText("தொகை").performClick()
         compose.onNodeWithText("நேரம்").assertExists()
         compose.onNodeWithText("பணிகள்").performClick()
-        compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasTestTag("records_person_filter_pill"))
+        overview.performScrollToNode(hasTestTag("records_person_filter_pill"))
         compose.onNodeWithTag("records_person_filter_pill").assertTextContains("அனைவரும்").performTouchInput { click() }
         compose.onNode(hasText("அனைவரும்") and hasAnyAncestor(isDialog()), useUnmergedTree = true).assertExists()
         compose.onNode(hasText("All") and hasAnyAncestor(isDialog()), useUnmergedTree = true).performClick()
