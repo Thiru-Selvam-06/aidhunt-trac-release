@@ -34,8 +34,10 @@ class CollectionFormDeviceTest {
             actorUid="owner",actorName="Owner",isOwner=true,workspaceMembers=members,sourceJobs=sources,onDismiss={},
             onConfirm={ _,_,_,_,uid,_,_ -> result=uid }) } }
         settle()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Partner A (Partner)"))
         compose.onNodeWithText("Partner A (Partner)").performClick()
         settle()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("Partner B (Partner)"))
         compose.onNodeWithText("Partner B (Partner)").performClick()
         settle()
         compose.onNodeWithTag("btn_confirm_record_payment").assertIsEnabled().performClick()

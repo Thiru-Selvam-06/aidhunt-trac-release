@@ -48,7 +48,7 @@ class FirestoreRepository(
 
     private val db: FirebaseFirestore? by lazy {
         try {
-            val app = FirebaseApp.getApps(context).firstOrNull()
+            val app = FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
                 ?: if (FirebaseEnvironment.isRobolectricUnitTest()) null else FirebaseApp.initializeApp(context)
             if (app == null) {
                 Log.w(TAG, "FirebaseApp is not configured for this build variant; Firestore is unavailable.")

@@ -54,7 +54,7 @@ class CashBalanceDeviceTest {
         compose.onNodeWithTag("cash_balance_reason").performTextInput("Cash counted")
         compose.onNodeWithTag("cash_balance_save").assertIsEnabled().performClick()
         assertTrue(saved)
-        compose.onNodeWithText("This changes shared available cash and withdrawal limits. Customer dues, recorded receipts and earned profit stay unchanged.").assertExists()
+        compose.onNodeWithText("Updates Available Business Balance only. Customer dues, recorded collections, and earned profit stay unchanged.").assertExists()
     }
     @Test fun inactiveCloudFeatureDoesNotAttemptAnUnauthorizedWrite() {
         compose.setContent { MyApplicationTheme { CashBalanceEditor(CashBalanceState("ws_test",loaded=true),
@@ -65,12 +65,16 @@ class CashBalanceDeviceTest {
     }
     @Test fun offlineTamilHistoryKeepsUserTextAndCannotSave() {
         val edit=CashBalanceEdit("original","ws_test",1,128667,500050,371383,"Original user reason","partner","Perumal",1795241623375)
+        val history = androidx.compose.runtime.mutableStateOf(false)
         compose.setContent { MyApplicationTheme { CashBalanceEditor(ready().copy(totalAdjustmentPaise=371383,revision=1,confirmed=false,edits=listOf(edit)),
-            1286.67,true,false,true,{}, {_,_,_,_,_,_->fail("Offline correction")}) } }
+            1286.67,true,false,true,{}, {_,_,_,_,_,_->fail("Offline correction")}, focusHistoryInitially=history.value) } }
         compose.onNodeWithTag("cash_balance_save").assertIsNotEnabled()
+        compose.onNodeWithTag("cash_balance_reason").assertExists()
+        compose.onNodeWithText("காரணம் (கட்டாயம்)").assertExists()
+        compose.runOnIdle { history.value = true }
         compose.onNodeWithText("Perumal",substring=true).assertExists()
         compose.onNodeWithText("Original user reason",substring=true).assertExists()
-        compose.onNodeWithText("காரணம் (கட்டாயம்)").assertExists()
+        compose.onNodeWithTag("cash_balance_save").assertDoesNotExist()
     }
     @Test fun changingCashRequiresReviewBeforeSaving() {
         val base=androidx.compose.runtime.mutableStateOf(1286.67)

@@ -89,7 +89,7 @@ class FirebaseAuthService(
         app.options.projectId == FirebaseEnvironment.DEMO_PROJECT && !com.example.BuildConfig.DEVICE_TEST
 
     private fun resolveFirebaseApp(): FirebaseApp? =
-        FirebaseApp.getApps(context).firstOrNull()
+        FirebaseApp.getApps(context).firstOrNull { it.name == FirebaseApp.DEFAULT_APP_NAME }
             ?: if (FirebaseEnvironment.isRobolectricUnitTest()) null else FirebaseApp.initializeApp(context)
 
     private val auth: FirebaseAuth? by lazy {

@@ -216,6 +216,9 @@ class FinalReleaseCandidateRegressionTest {
             .setApplicationId("1:123456789000:android:abcdef1234567890")
             .setApiKey("AIzaSyTestOnlyPlaceholderKeyForUnitInitCheck")
             .build()
+        // A named invitation/replica app can exist before the default app. Repositories
+        // must stay bound to the default Auth session, independently of registry order.
+        FirebaseApp.initializeApp(context, options, "secondary-replica")
         val initializedApp = FirebaseApp.initializeApp(context, options)
         assertNotNull("FirebaseApp should initialize when valid options are present", initializedApp)
         assertEquals("trac-aidhunt", initializedApp.options.projectId)
@@ -225,6 +228,7 @@ class FinalReleaseCandidateRegressionTest {
         authField.isAccessible = true
         val lazyAuth = authField.get(authService) as Lazy<*>
         assertNotNull("FirebaseAuth must resolve when FirebaseApp is initialized (production auth active)", lazyAuth.value)
+        assertEquals(initializedApp, (lazyAuth.value as com.google.firebase.auth.FirebaseAuth).app)
 
         // Still fails closed until a real user signs in
         assertNull("Authenticated user must still be null before sign-in", authService.currentUid)
@@ -234,6 +238,7 @@ class FinalReleaseCandidateRegressionTest {
         dbField.isAccessible = true
         val lazyDb = dbField.get(firestoreRepo) as Lazy<*>
         assertNotNull("FirebaseFirestore must resolve when FirebaseApp is initialized (production sync active)", lazyDb.value)
+        assertEquals(initializedApp, (lazyDb.value as com.google.firebase.firestore.FirebaseFirestore).app)
     }
 
     // =========================================================================

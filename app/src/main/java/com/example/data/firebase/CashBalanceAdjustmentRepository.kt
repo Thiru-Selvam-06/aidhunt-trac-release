@@ -131,6 +131,12 @@ class CashBalanceAdjustmentRepository(private val db: FirebaseFirestore, private
         val ws = db.collection("workspaces").document(workspaceId)
         val current = ws.collection("cashBalanceState").document("current")
         val edit = ws.collection("cashBalanceAdjustments").document(operationId)
+        // Preserve one action time across transaction retries. A slightly fast device clock
+        // must become eligible on the server before the transaction's request time is fixed.
+        val actionTime = System.currentTimeMillis()
+        com.example.data.sync.ServerActionTimeBarrier({
+            FirestoreServerTime.read(workspaceId, actorUid, auth.app)
+        }).awaitEligible(actionTime)
         db.runTransaction { tx ->
             check(auth.currentUser?.uid == actorUid) { "Account changed" }
             val workspace = tx.get(ws)
@@ -150,7 +156,6 @@ class CashBalanceAdjustmentRepository(private val db: FirebaseFirestore, private
                 val oldTotal = previous.getLong("totalAdjustmentPaise") ?: 0L
                 val newTotal = CashBalanceAdjustmentPolicy.newTotal(basePaise, targetPaise)
                 val delta = CashBalanceAdjustmentPolicy.delta(oldTotal, newTotal)
-                val actionTime = System.currentTimeMillis()
                 val atomic = flags["atomicCashControlV1"] == true
                 val financialRef = AtomicCashControl.fsRef(db, workspaceId)
                 // Read before writes. Existing atomic control must never be bypassed by an adjustment.

@@ -88,6 +88,9 @@ class CashBalanceCloudDeviceTest {
             assertEquals(partnerUid,first.edits.single().actorUid);assertEquals(operation,first.edits.single().id)
             assertEquals(50000L,owner.readTotal(ws,ownerUid));savePeer()
             assertEquals(1,ownerDb.collection("workspaces").document(ws).collection("cashBalanceAdjustments").get().await().size())
+            val audit=ownerDb.document("workspaces/$ws/cashBalanceAdjustments/$operation").get().await()
+            assertTrue("Original action must be eligible at server confirmation",
+                audit.getLong("actionTime")!! <= audit.getTimestamp("confirmedAt")!!.toDate().time)
             // An independent new job/receipt changes actual source cash before the next correction.
             seed("entries","124",mapOf("workspaceId" to ws,"totalAmount" to 200,"amountReceived" to 200,"pendingAmount" to 0))
             seed("collections","2",mapOf("workspaceId" to ws,"jobEntryId" to 124,"amount" to 200,"paymentMethod" to "Cash","status" to "ACTIVE"))

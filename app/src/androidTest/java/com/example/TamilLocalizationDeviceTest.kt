@@ -59,7 +59,8 @@ class TamilLocalizationDeviceTest {
                 workspaceMembers = listOf(member), currentUid = member.uid, initialScope = scope)
         } }
         compose.runOnIdle { language.value = "TA" }
-        compose.onNodeWithText("தொகை").performScrollTo().performClick()
+        compose.onNode(hasScrollToIndexAction()).performScrollToNode(hasText("தொகை"))
+        compose.onNodeWithText("தொகை").performClick()
         compose.onNodeWithText("நேரம்").assertExists()
         compose.onNodeWithText("பணிகள்").performClick()
         compose.onAllNodes(hasScrollAction()).onFirst().performScrollToNode(hasTestTag("records_person_filter_pill"))
